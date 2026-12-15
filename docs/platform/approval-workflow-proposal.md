@@ -59,40 +59,82 @@ The snapshot is **organizational policy input**, not authentication.
 
 No email in the object. Roster scope: **current ROSA / Seaplane operators** (exact team list owned by engineering + published process).
 
-**Fail closed:** missing UID, broken manager chain, unreadable snapshot, or snapshot older than max age → **deny** approval (do not guess).
+**Fail closed:** missing UID, broken manager chain, or unreadable snapshot → **deny** approval (do not guess). Snapshot **staleness / LastModified gates** are optional (see below); v1 can skip them for a rarely updated static file.
 
-### Storage and provisioning (direction)
+### Where the JSON lives (options)
 
-| Piece            | Proposal                                                                                                                                                         |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Object**       | Single JSON document per environment (e.g. `employee-directory.json`).                                                                                           |
-| **Bucket**       | Private S3 in the environment **central** AWS account; provisioned via **rosa-seaplane-internal** (Terragrunt), same ownership model as other central resources. |
-| **Encryption**   | S3 default encryption at rest; bucket policy + IAM least privilege for ZOA Lambda roles only.                                                                    |
-| **Freshness**    | Use S3 `LastModified` (or explicit object metadata `published-at` if we replicate); deny if older than configured max age + alert.                               |
-| **No app cache** | v1: `GetObject` on each approval that needs directory data (low volume). Revisit only if metrics justify it.                                                     |
+The roster is **small and static** for early epics (v1 may have a single director subtree). Acceptable delivery mechanisms:
 
-### SSM vs S3 (how ZOA discovers the snapshot)
+| Option                              | Description                                                                                                                                               | When to use                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| **A — Git + internal Terraform**    | JSON committed under **rosa-seaplane-internal** (e.g. `infra/data/zoa-approval-directory/<env>.json`); `aws_s3_object` uploads to central bucket on apply | Likely **v1**; simplest review/audit trail in Git |
+| **B — Manual / out-of-band upload** | Bucket + key only; operators upload object when roster changes                                                                                            | Sparse changes, no Git desire                     |
+| **C — Generated from LDAP**         | Job exports roster → upload (later)                                                                                                                       | Before IdC, after v1                              |
 
-ZOA already uses **central-account SSM** for deployment discovery (`/zoa/deployments/<name>` written by regional Terraform). The directory should follow a similar **discoverability** pattern without putting large JSON in SSM:
+We do **not** need DynamoDB, AppConfig, or ElastiCache for the directory. **No application-level cache** in v1 is fine (approval volume is low).
 
-**Proposed pattern (to confirm in internal/terraform review):**
+### Infrastructure ownership (internal vs rosa-seaplane)
 
-1. Terraform creates the bucket + object placeholder (or CI publishes the object).
-2. A **small SSM String parameter** in the central account points at the snapshot, e.g. `/zoa/approval/employee-directory` with JSON:
+| Repo                       | Owns                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **rosa-seaplane-internal** | Central-account **S3 bucket** (private), bucket policy, object (option A), and **SSM parameters that publish coordinates** for downstream consumers — same _role_ as `/infra/image-registry/*` and other RC SSM written from [account-config](https://github.com/openshift-online/rosa-seaplane-internal/blob/main/infra/modules/account-config/ssm.tf). |
+| **rosa-seaplane**          | RC/MC **runtime only**: `zoa-access` and `zoa-lambda` IAM, Lambda **env vars**, no bucket Terraform (regional infra scope stays RC/MC).                                                                                                                                                                                                                  |
+
+**SSM as the handoff (like ECR / image registry):**
+
+Internal does **not** expect operators to hardcode bucket names in the seaplane repo. Instead:
+
+1. **Internal** (per environment / region, on the **RC** account when following existing `enable_ssm` patterns) writes a **small String parameter**, e.g. `/infra/zoa/approval-directory` (exact path TBD), with JSON value:
 
    ```json
    {
-     "bucket": "…",
+     "central_account_id": "152130015318",
+     "bucket": "rosa-hyperfleet-eph-dev-zoa-approval-directory",
      "key": "employee-directory.json",
      "schema_version": 1
    }
    ```
 
-3. **Access** Lambda (laptop approve/reject) and **API** Lambda (boundary approve/reject, if we allow it) receive the parameter name via env var; they read S3 at decision time.
+2. **Regional pipelines / Terraform inputs** in **rosa-seaplane** read that parameter (same way Tekton and bootstrap already consume `/infra/image-registry/account_id`, MC account IDs, etc.) and pass **bucket, key, central account** into `zoa-access` and `zoa-lambda` modules as variables, which become Lambda environment variables.
 
-RC-account SSM (pipeline inputs under `/infra/…`) is a different contract — used by Tekton/regional provisioning. The approval directory is **central-account, ZOA-consumed**; internal repo still owns the Terraform, analogous to `/zoa/deployments/*`.
+3. ZOA Lambdas call **S3 GetObject** in the **central** account at approve time (or load once per invocation). The JSON body is **not** stored in SSM.
 
-**Open:** single central read vs replicating a read-only copy per region; cross-region failover (optional, not v1).
+Central-account SSM under `/zoa/deployments/*` remains the **laptop deployment discovery** contract (written by regional `zoa-access` Terraform). The approval-directory parameter is an **internal → RC infrastructure contract**, analogous to other `/infra/*` params.
+
+### Cross-account access (central bucket, RC/MC Lambdas)
+
+**Facts today:**
+
+- **Access** Lambda runs in the **RC** account (per regional deployment); laptop approve/reject hits Access.
+- **API** Lambda runs in **RC or MC**; boundary approve/reject hits API.
+- Approval **rows** live in RC DynamoDB (MC API already uses **cross-account data access** for tables).
+
+The employee snapshot bucket lives in the **central** account (internal-managed). Therefore **RC and MC execution roles** need **`s3:GetObject`** (and `kms:Decrypt` if applicable) on that bucket — cross-account, similar in spirit to MC → RC data access.
+
+**Direction (to detail in internal + seaplane PRs):**
+
+1. Internal **bucket policy** allows `GetObject` for known RC/MC account principals (from terragrunt account snapshot).
+2. Seaplane **Lambda role policies** (or a small **central read role** assumed by Lambda — only if simpler than bucket policy sprawl) grant central S3 read.
+3. **Access** and **API** use the **same env vars** for bucket/key so behavior matches.
+
+**Open:** dedicated `zoa-approval-directory-reader` central role vs bucket policy per account; replica bucket / CRR (defer).
+
+### Lambda runtime configuration (env)
+
+Provisioned from **seaplane** deploy config (values sourced from RC SSM / rendered `config/`). Illustrative names:
+
+| Variable                                    | Purpose                                                                                                                                                                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ZOA_APPROVAL_DIRECTORY_BUCKET`             | Central bucket name                                                                                                                                                                                                                         |
+| `ZOA_APPROVAL_DIRECTORY_KEY`                | Object key (e.g. `employee-directory.json`)                                                                                                                                                                                                 |
+| `ZOA_APPROVAL_DIRECTORY_CENTRAL_ACCOUNT_ID` | For ARN construction / trust debugging                                                                                                                                                                                                      |
+| `ZOA_APPROVAL_DIRECTOR_UIDS`                | **Comma-separated** list of director **UIDs** (no spaces required). Hierarchy check: approver must appear in `manager` chain under **any** listed root. v1 may set a **single** UID; format supports **N** directors without schema change. |
+
+Director UIDs are **policy config**, not employee PII — they can live in seaplane `config/<env>/` (rendered to Terraform/Helm) while the **roster JSON** lives in internal/S3. Example: `ZOA_APPROVAL_DIRECTOR_UIDS=jnewton` for first eph test, later `jnewton,otheruid`.
+
+Optional later: `ZOA_APPROVAL_DIRECTORY_SSM_PARAM` if Lambdas should resolve coordinates at runtime instead of inlined bucket/key (prefer inlined env at deploy for fewer moving parts in v1).
+
+**Freshness:** if we ever need “directory too old” alerts, use S3 `LastModified` or object tag — **not required** for a Git-published static v1 file.
 
 ## Shared approval package
 
@@ -153,47 +195,56 @@ Break-glass analogue: `request` ≈ create pending work, `activate` ≈ TA expli
 
 ## CLI and HTTP routing
 
+ZOA CLI quality is a product differentiator. **Approval must feel like the rest of `zoa`** — same verbs, predictable copy/paste hints, minimal “laptop vs boundary” cognitive load.
+
 ### Problems with today’s provisional routing
 
-- Shared `/approve/{uuid}` with **break-glass-first table probe** is fragile (UUID collision theoretically possible; pillar is implicit; integrators cannot rely on probe order).
-- Laptop **compound id** today is only `deployment/<uuid>` — it routes Access but does **not** say TA vs break-glass.
+- Shared `/approve/{uuid}` with **break-glass-first table probe** is fragile (pillar is implicit; do not rely on probe order).
+- Laptop **compound id** is only `deployment/<uuid>` — routes Access but does **not** say TA vs break-glass.
 
-### Principles
+### Scope: what can be approved from where?
 
-1. **Pillar is explicit** in laptop compound ids and in HTTP paths (end state).
-2. **Deployment prefix** on the laptop is only for **Access routing** (which regional Access URL), same as sessions — not part of the grant’s identity.
-3. **Boundary** uses `ZOA_API_URL` — deployment is implicit; ids can be **raw UUID** with pillar on the command or path.
-4. **Copy/paste hints** must include a **complete** approve/reject command for laptop **and** boundary contexts.
+| Context             | Deployment scope                                                                                                                                                                                                                                                                           | Target scope                                                                                                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Laptop (Access)** | Any **deployment** visible for the environment you authenticated to via `rh-aws-saml-login` (often many regional/ephemeral deployments in one env). Compound id **must** include **`deployment/`** prefix so Access reaches the correct regional Access Lambda (SSM `/zoa/deployments/*`). | Approver may approve TA or break-glass for **any target cluster** in that deployment (RC or MC rows), not only the same target as the requester’s session.                                                                                       |
+| **Boundary (API)**  | **Single deployment** — implied by boundary context (`ZOA_DEPLOYMENT_NAME` / `ZOA_API_URL`). Approver is someone who can Exec into **that** deployment’s VPC.                                                                                                                              | Same deployment: may approve **other targets** in that deployment (e.g. MC grant while sitting in RC boundary, or vice versa), subject to IAM and row `target_cluster` rules — **not** required to match the approver’s current boundary target. |
+| **Out of scope**    | Laptop cannot approve deployment B while only holding credentials for env A. Boundary cannot approve another deployment’s requests without starting a session there.                                                                                                                       |                                                                                                                                                                                                                                                  |
 
-### Proposed laptop compound id
+### CLI UX goal: one verb, two spellings of the same ID
 
-Extend today’s `deployment/<id>` to **`deployment/<kind>/<id>`**:
+Always **`zoa approve`** and **`zoa reject`** (no separate break-glass-only approve tree on boundary if we can avoid it).
 
-| `kind`       | Example compound id                            |
-| ------------ | ---------------------------------------------- |
-| `breakglass` | `us-east-1-eph-foo/breakglass/550e8400-e29b-…` |
-| `execution`  | `us-east-1-eph-foo/execution/550e8400-e29b-…`  |
+**Kind** is always explicit: `breakglass` | `execution` (path segment, not guessed).
 
-- Parser: extend `pkg/compoundid` (or add `approvalid` package) — **reject** ambiguous two-segment ids for approve/reject once migrated (sessions may keep `deployment/<session-id>` as today).
-- Access handlers validate `kind` and call the correct store — **no probe**.
+| Context  | Approve                                | Reject                                |
+| -------- | -------------------------------------- | ------------------------------------- |
+| Laptop   | `zoa approve <deployment>/<kind>/<id>` | `zoa reject <deployment>/<kind>/<id>` |
+| Boundary | `zoa approve <kind>/<id>`              | `zoa reject <kind>/<id>`              |
 
-### Proposed HTTP (end state)
+- Boundary commands talk to **API** (deployment already scoped).
+- Laptop commands talk to **Access**; leading `deployment/` is the same **routing prefix** as `zoa session terminate <deployment>/<id>` — not part of grant identity.
+- **Copy/paste hints** from the API should show **both** lines when useful (“on laptop use … / on boundary use …”) so operators are not forced to mentally translate.
 
-| Pillar      | Approve                                         | Reject          |
-| ----------- | ----------------------------------------------- | --------------- |
-| Break-glass | `POST /api/v0/breakglass/requests/{id}/approve` | `POST …/reject` |
-| Execution   | `POST /api/v0/executions/{id}/approve`          | `POST …/reject` |
+Parser: extend `pkg/compoundid` (or `approvalid`) to accept 2-segment (boundary) and 3-segment (laptop) forms for approve/reject only. **Reject** legacy 2-segment `deployment/<uuid>` for approve once migrated.
 
-Shared `/approve/{id}` may remain as a **deprecated wrapper** during migration.
+Optional convenience (later): on laptop, if exactly one deployment is configured, allow defaulting deployment — **not** v1 if it harms explicit hints.
 
-### Proposed CLI (usability)
+### HTTP: shared implementation, explicit routes
 
-| Context  | Break-glass (preferred)                    | TA (preferred)                                                  | Notes                                                           |
-| -------- | ------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------- |
-| Laptop   | `zoa approve <deployment>/breakglass/<id>` | `zoa approve <deployment>/execution/<id>`                       | Symmetric `reject`. Deployment selects Access endpoint via SSM. |
-| Boundary | `zoa breakglass approve <id>`              | `zoa executions approve <id>` (or `zoa run …` subcommand — TBD) | Talks to API; no deployment prefix.                             |
+**Code:** one **`pkg/approval`** implementation for peer decision + policy check.
 
-**Alternative:** root `zoa approve --kind breakglass|execution <compound-or-id>` — only if flags improve copy/paste without hurting discoverability. Epic should user-test hints with operators before locking.
+**HTTP (preference for observability):** a **single route family** with `{kind}` in the path so metrics and logs can use one dimension (`kind=breakglass|execution`) without table probing:
+
+```http
+POST /api/v0/approvals/{kind}/{id}/approve
+POST /api/v0/approvals/{kind}/{id}/reject
+```
+
+Access Lambda forwards the same paths (after stripping / validating `deployment` from compound laptop ids). Alternative nested paths (`/breakglass/requests/{id}/approve`, `/executions/{id}/approve`) are acceptable if OpenAPI grouping wins, but EMF dashboards should still emit **normalized** `ApprovalDecision` metrics with `kind` — avoid “hidden” routing that differs per pillar.
+
+**Do not** retain break-glass-first UUID probe as the long-term contract.
+
+Deprecated during migration: shared `POST /api/v0/approve/{id}` only as a thin wrapper requiring `kind` query param or rejecting ambiguous ids.
 
 ### Inspection before approve
 
@@ -210,12 +261,12 @@ v1 rules (example — exact director roots TBD in config):
 
 - Approver UID ∈ snapshot.
 - Approver ≠ requester.
-- Approver in management hierarchy under configured roots (e.g. two director subtrees).
+- Approver in management hierarchy under **any** UID in `ZOA_APPROVAL_DIRECTOR_UIDS` (not hard-coded to “two directors” in code).
 - Optional `country` rules later.
 
 **Engine:** Go vs embedded OPA/Rego remains open ([approval-workflow.md](approval-workflow.md)). Requirement: **policy behind an interface** either way.
 
-Audit must record **directory snapshot metadata** used for the decision (e.g. S3 `VersionId` / `LastModified`, schema version).
+Audit should record **which directory object** was used (bucket, key, optional `VersionId`; `LastModified` only if we enable freshness rules).
 
 ## CI and test identities
 
@@ -228,29 +279,32 @@ Peer-approval e2e needs **two** authenticated principals (requester ≠ approver
 
 ## Implementation phases (suggested)
 
-1. **Terraform (internal):** central S3 + SSM pointer + IAM for Access/API; publish process documented.
-2. **`pkg/approval`:** extract break-glass peer logic; directory reader + freshness check.
-3. **HTTP/CLI:** pillar-explicit routes + compound id v2; deprecate probe.
-4. **TA schema:** `approval` column + dispatch gating; remove auto-dispatch on approve.
-5. **TA UX:** `approval_required` response + hint + explicit second-step dispatch.
-6. **Catalog:** opt-in peer-required profile/action for int/eph; conformance tests update `shippedApproval` constant.
-7. **Docs / API reference** sync; retire provisional sections in [approval-workflow.md](approval-workflow.md).
+1. **Terraform (internal):** central S3 (+ optional Git-backed JSON object); RC SSM `/infra/zoa/approval-directory`; cross-account bucket policy; document publish process.
+2. **Terraform (seaplane):** read SSM → Lambda env (bucket/key/directors); IAM `s3:GetObject` on central bucket for Access + API roles (RC + MC).
+3. **`pkg/approval`:** extract break-glass peer logic; directory reader (no cache v1).
+4. **HTTP/CLI:** `/api/v0/approvals/{kind}/{id}/…` + unified `zoa approve`/`reject`; deprecate probe.
+5. **TA schema:** `approval` column + dispatch gating; remove auto-dispatch on approve.
+6. **TA UX:** `approval_required` response + hint + explicit second-step dispatch.
+7. **Catalog:** opt-in peer-required profile/action for int/eph; conformance tests update `shippedApproval` constant.
+8. **Docs / API reference** sync; retire provisional sections in [approval-workflow.md](approval-workflow.md).
 
 ## Open decisions (track in epic)
 
-| #   | Topic                                 | Options / notes                               |
-| --- | ------------------------------------- | --------------------------------------------- |
-| 1   | Final JSON schema                     | `uid` + `manager` minimum                     |
-| 2   | SSM parameter path + env var names    | `/zoa/approval/employee-directory` (proposed) |
-| 3   | Max snapshot age                      | SRE-owned threshold + alert                   |
-| 4   | Director / hierarchy roots            | Config in Lambda env vs snapshot metadata     |
-| 5   | Go vs OPA                             | Interface first                               |
-| 6   | TA second-step command                | A / B / C above                               |
-| 7   | Boundary TA approve verb              | `executions approve` vs nested under `run`    |
-| 8   | Migration from 2-segment compound ids | Dual-parse period?                            |
-| 9   | Approval CI on shared ephemeral       | Dedicated test action vs env-only overrides   |
-| 10  | Country in v1                         | Likely defer                                  |
+| #   | Topic                                 | Options / notes                                                            |
+| --- | ------------------------------------- | -------------------------------------------------------------------------- |
+| 1   | Final JSON schema                     | `uid` + `manager` minimum                                                  |
+| 2   | Directory delivery                    | Git file in internal + S3 object (v1) vs upload-only                       |
+| 3   | SSM handoff path (RC)                 | `/infra/zoa/approval-directory` (proposed); mirrors image-registry pattern |
+| 4   | Cross-account S3 read                 | Bucket policy vs central assumable reader role                             |
+| 5   | `ZOA_APPROVAL_DIRECTOR_UIDS`          | Comma-separated; seaplane config per env; v1 single UID                    |
+| 6   | Snapshot freshness                    | Defer / optional (static file)                                             |
+| 7   | Go vs OPA                             | Interface first                                                            |
+| 8   | TA second-step command                | A / B / C in [Execution after approval](#execution-after-approval)         |
+| 9   | HTTP route shape                      | Prefer `/api/v0/approvals/{kind}/{id}/approve` for metrics                 |
+| 10  | Migration from 2-segment compound ids | Dual-parse period?                                                         |
+| 11  | Approval CI on shared ephemeral       | Dedicated test action vs env-only overrides                                |
+| 12  | Country in v1                         | Likely defer                                                               |
 
 ## Summary
 
-We can ship peer approval **before Identity Center** by treating a **central, minimal S3 snapshot** plus **SSM indirection** as policy input, while **operator identity stays on SAML/STS**. Shared **`pkg/approval`**, **explicit pillar routing** (no UUID table guessing), and **no auto-execute on approve** align break-glass and TA with an SRE-friendly, copy/paste-driven UX on laptop and boundary.
+We can ship peer approval **before Identity Center** with a **static roster** (Git → central S3) and **internal RC SSM** feeding **seaplane** Lambda env, plus **`ZOA_APPROVAL_DIRECTOR_UIDS`** for hierarchy roots. **Cross-account S3 read** from RC/MC Lambdas is the main infra design loop with internal. Shared **`pkg/approval`**, **`zoa approve`/`reject`** with explicit `{kind}` (minimal laptop vs boundary spelling difference), **`/api/v0/approvals/{kind}/…`** HTTP, and **no auto-execute on approve** keep CLI and ops UX consistent with the rest of ZOA.
