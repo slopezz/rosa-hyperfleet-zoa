@@ -129,8 +129,11 @@ Provisioned from **seaplane** deploy config (values sourced from RC SSM / render
 | `ZOA_APPROVAL_DIRECTORY_KEY`                | Object key (e.g. `employee-directory.json`)                                                                                                                                                                                                 |
 | `ZOA_APPROVAL_DIRECTORY_CENTRAL_ACCOUNT_ID` | For ARN construction / trust debugging                                                                                                                                                                                                      |
 | `ZOA_APPROVAL_DIRECTOR_UIDS`                | **Comma-separated** list of director **UIDs** (no spaces required). Hierarchy check: approver must appear in `manager` chain under **any** listed root. v1 may set a **single** UID; format supports **N** directors without schema change. |
+| `ZOA_PLATFORM_ENVIRONMENT`                  | Platform tier for **policy merge** (see [Environment-specific approval](#environment-specific-approval)). Proposed values: `eph-dev`, `eph-ci`, `int`, `stage`, `prot` — set from **rosa-seaplane** render/CI (not operator-overridable).   |
 
 Director UIDs are **policy config**, not employee PII — they can live in seaplane `config/<env>/` (rendered to Terraform/Helm) while the **roster JSON** lives in internal/S3. Example: `ZOA_APPROVAL_DIRECTOR_UIDS=jnewton` for first eph test, later `jnewton,otheruid`.
+
+**SSM (optional):** platform environment might also be published on RC `/infra/…` for pipelines that do not yet read rendered Terraform JSON — same gradual pattern as approval-directory coordinates. Lambdas should prefer a **single env var** baked at deploy time; SSM is for bootstrap/handoff, not per-request lookup.
 
 Optional later: `ZOA_APPROVAL_DIRECTORY_SSM_PARAM` if Lambdas should resolve coordinates at runtime instead of inlined bucket/key (prefer inlined env at deploy for fewer moving parts in v1).
 
@@ -148,6 +151,27 @@ Introduce something like **`pkg/approval/`** (name TBD) used by both pillars:
 | Audit helpers              | scattered                                                  | consistent `decided_by`, snapshot metadata             |
 
 Break-glass-specific **activate** and TA-specific **dispatch** stay in their handlers; only the **decision workflow** is shared.
+
+### Environment-specific approval
+
+Approval requirements will be defined in **catalog metadata** (`pkg/actions`, `pkg/breakglass`) and **merged with per-environment overrides** using `ZOA_PLATFORM_ENVIRONMENT`.
+
+We prefer **per-tier granularity** (`eph-dev`, `eph-ci`, `int`, `stage`, `prot`) over a coarse `prot` vs `non-prot` split so each tier can differ — e.g. on **stage**, break-glass **read** profiles might require peer approval while **write** profiles stay `approval: none`.
+
+| Layer    | Source                                     | Example                                                  |
+| -------- | ------------------------------------------ | -------------------------------------------------------- |
+| Base     | Action / profile code                      | `authorization.approval: none` or peer object in catalog |
+| Override | Config keyed by `ZOA_PLATFORM_ENVIRONMENT` | `stage` overrides for `aws_write` break-glass only       |
+
+**Effective policy** = merge(base, override[env]) at create/approve time. Overrides live in **rosa-seaplane** `config/` (rendered to Lambda env or a small JSON blob) — not in operator hands.
+
+**Rollout (gradual):**
+
+1. **Infra only:** add `ZOA_PLATFORM_ENVIRONMENT` to `zoa-lambda` / `zoa-access` Terraform and CI job env (alongside existing deployment name); wire `eph-dev` / `eph-ci` from `config/ephemeral` `ci` flag; `int`, `stage`, `prot` from each env’s defaults. No behavior change while catalog stays `none`.
+2. **ZOA:** read env var in `pkg/approval`; merge overrides when epic enables peer profiles.
+3. **Optional SSM:** duplicate environment string under `/infra/zoa/platform-environment` on RC if non-Terraform consumers need it — keep in sync with Lambda env.
+
+CI (Prow / Tekton) today passes deployment identity into e2e; extend the same pipeline inputs to pass **platform environment** so ephemeral CI jobs match `eph-ci` overrides without laptop SAML.
 
 ## Row model and state transitions
 
@@ -175,23 +199,57 @@ Add the same **`approval`** column and peer fields (`decided_at`, `decided_by`, 
 | Break-glass    | `approval=approved`, grant window opens | `zoa breakglass activate <id>` (unchanged) |
 | Trusted Action | `approval=approved`                     | **New explicit step** (see below)          |
 
-**Remove** paths that **auto-dispatch** or self-invoke Worker solely because `approval` flipped to `approved`. Rationale: the requester may need to execute at a chosen time; auto-run on approve is surprising and hard to audit operationally.
+**Remove** paths that **auto-dispatch** or self-invoke Worker solely because `approval` flipped to `approved`. Rationale: the requester may choose **when** to run after approval (maintenance window, presence on boundary, etc.); auto-run on approve is surprising operationally — same rationale as break-glass **activate**.
 
-### TA UX options (pick one in epic — recommendation marked)
+### Remove Worker auto-dispatch (not the whole Worker)
 
-When `zoa run` hits an action that requires approval:
+Today’s tree already contains a **planned** path documented in [worker-routes.md](worker-routes.md):
 
-1. API returns a **structured error** (e.g. 409 `approval_required`) with body containing request/execution id, deployment, action, target, reason, and a **copy/paste hint** for approvers.
-2. Requester waits until `approval=approved` (CLI `--wait` on approval only, not on dispatch).
-3. Requester runs an **explicit execute** command — preferred shapes:
+- Reconciler **`dispatchApproved`** scans `EXECUTION_TABLE` for `status=approved`, transitions to `dispatched`, and **self-invokes** Worker with `route=execute`.
+- **`runDispatchedExecution`** performs sync/async TA work for that row.
 
-| Option              | Command sketch                                                                                                            | Pros                              | Cons                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | --------------------------- |
-| **A (recommended)** | `zoa run <action> --execution-id <uuid> --reason …` (re-enters with same id; server verifies approved + unchanged params) | Minimal new verbs; familiar `run` | Must bind params hash to id |
-| **B**               | `zoa executions dispatch <id>`                                                                                            | Clear separation                  | New top-level verb          |
-| **C**               | `zoa run <action> --apply <uuid>`                                                                                         | Short                             | Overloads `run` flags       |
+That path exists for a future “approve then Worker runs it” model. **We will not ship that model.**
 
-Break-glass analogue: `request` ≈ create pending work, `activate` ≈ TA explicit dispatch.
+| Remove / change                                                                               | Keep on Worker                                                                                                      |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **`dispatchApproved`** fan-out and **`route=execute`** self-invoke **for peer-approved rows** | **`pollAsyncJobs`**, **`timeoutDispatched`**, TA/BG **GC**, **reaper**, break-glass expire                          |
+| Using lifecycle `status=approved` as a queue for automatic execution                          | `execute` route only if we still need it for non-approval paths (likely **delete** once all dispatch is API-driven) |
+| TA flow: `approval=approved` → Worker dispatch                                                | TA flow: `approval=approved` → wait → **API dispatch** on explicit requester action                                 |
+
+After the epic, **peer-approved TAs dispatch only when the requester calls the API** (from boundary via `zoa run …`, or equivalent). Worker remains for async Job polling and hygiene — not for “someone approved, surprise execution.”
+
+Update **worker-routes.md** and metrics when this lands so operators are not told to expect reconciler dispatch.
+
+### TA requester UX (SRE-simple: id only on the second step)
+
+**Problem:** Re-typing action name, target, params, and reason on execute is error-prone and unlike break-glass (`activate <id>` only).
+
+**Flow:**
+
+1. **First `zoa run`** (action + params + `--reason`): if effective policy requires approval, API **creates** execution row (`approval=pending`, lifecycle **not** dispatched), returns **`approval_required`** with `execution_id` and **hints** (approve commands + eventual execute command).
+2. Requester gets peers to approve (`zoa approve …`, `--wait` optional).
+3. **Second step — one identifier, no repeated action line:**
+
+**Recommended (epic default):**
+
+```bash
+zoa run --execution-id <uuid>
+```
+
+- CLI may omit action/params on the wire; server loads row, verifies `approval=approved`, params hash unchanged, same operator/session rules as create, then **dispatches** (sync in API or async Job — same as today’s dispatch path, but **only here**).
+- Optional flags: `--wait` (poll to terminal), `-o json`. **Do not** require `--reason` again if stored on row (unless policy demands re-confirm — defer).
+
+**Acceptable alias** (if `run` without action feels odd): `zoa executions start <uuid>` — same API, documented as synonym. Avoid a separate top-level verb per pillar.
+
+**Boundary vs laptop:** same flag and id; boundary uses `ZOA_API_URL` scope. Hint text:
+
+```text
+After approval: zoa run --execution-id <uuid>
+```
+
+**HTTP:** `POST /api/v0/executions/{id}/dispatch` (or `POST /api/v0/actions/{action}/executions/{id}/dispatch` if we want action in path for metrics only — **id** is authoritative). Not triggered by Worker.
+
+Break-glass analogue: `request` → approve → **`activate <id>`**; TA analogue: `run` (create) → approve → **`run --execution-id <id>`** (dispatch).
 
 ## CLI and HTTP routing
 
@@ -283,10 +341,11 @@ Peer-approval e2e needs **two** authenticated principals (requester ≠ approver
 2. **Terraform (seaplane):** read SSM → Lambda env (bucket/key/directors); IAM `s3:GetObject` on central bucket for Access + API roles (RC + MC).
 3. **`pkg/approval`:** extract break-glass peer logic; directory reader (no cache v1).
 4. **HTTP/CLI:** `/api/v0/approvals/{kind}/{id}/…` + unified `zoa approve`/`reject`; deprecate probe.
-5. **TA schema:** `approval` column + dispatch gating; remove auto-dispatch on approve.
-6. **TA UX:** `approval_required` response + hint + explicit second-step dispatch.
-7. **Catalog:** opt-in peer-required profile/action for int/eph; conformance tests update `shippedApproval` constant.
-8. **Docs / API reference** sync; retire provisional sections in [approval-workflow.md](approval-workflow.md).
+5. **Seaplane / CI:** plumb `ZOA_PLATFORM_ENVIRONMENT` (`eph-dev` \| `eph-ci` \| `int` \| `stage` \| `prot`); optional RC SSM mirror.
+6. **TA schema:** `approval` column + API dispatch gating; **remove `dispatchApproved` / approval-driven `route=execute`**.
+7. **TA UX:** `approval_required` + `zoa run --execution-id <uuid>` (+ docs/hints).
+8. **Catalog + env merge:** opt-in overrides (e.g. stage break-glass read vs write); conformance tests.
+9. **Docs / API reference / worker-routes** sync; retire provisional sections in [approval-workflow.md](approval-workflow.md).
 
 ## Open decisions (track in epic)
 
@@ -299,12 +358,15 @@ Peer-approval e2e needs **two** authenticated principals (requester ≠ approver
 | 5   | `ZOA_APPROVAL_DIRECTOR_UIDS`          | Comma-separated; seaplane config per env; v1 single UID                    |
 | 6   | Snapshot freshness                    | Defer / optional (static file)                                             |
 | 7   | Go vs OPA                             | Interface first                                                            |
-| 8   | TA second-step command                | A / B / C in [Execution after approval](#execution-after-approval)         |
+| 8   | TA second-step command                | **`zoa run --execution-id <uuid>`** (alias TBD)                            |
 | 9   | HTTP route shape                      | Prefer `/api/v0/approvals/{kind}/{id}/approve` for metrics                 |
 | 10  | Migration from 2-segment compound ids | Dual-parse period?                                                         |
 | 11  | Approval CI on shared ephemeral       | Dedicated test action vs env-only overrides                                |
 | 12  | Country in v1                         | Likely defer                                                               |
+| 13  | `ZOA_PLATFORM_ENVIRONMENT`            | `eph-dev`, `eph-ci`, `int`, `stage`, `prot`                                |
+| 14  | Per-env approval overrides            | seaplane `config/` merge in `pkg/approval`                                 |
+| 15  | Worker `dispatchApproved`             | Remove for peer TA; keep poll/GC/reaper                                    |
 
 ## Summary
 
-We can ship peer approval **before Identity Center** with a **static roster** (Git → central S3) and **internal RC SSM** feeding **seaplane** Lambda env, plus **`ZOA_APPROVAL_DIRECTOR_UIDS`** for hierarchy roots. **Cross-account S3 read** from RC/MC Lambdas is the main infra design loop with internal. Shared **`pkg/approval`**, **`zoa approve`/`reject`** with explicit `{kind}` (minimal laptop vs boundary spelling difference), **`/api/v0/approvals/{kind}/…`** HTTP, and **no auto-execute on approve** keep CLI and ops UX consistent with the rest of ZOA.
+We can ship peer approval **before Identity Center** with a **static roster** (Git → central S3) and **internal RC SSM** feeding **seaplane** Lambda env, plus **`ZOA_APPROVAL_DIRECTOR_UIDS`** and **`ZOA_PLATFORM_ENVIRONMENT`** for policy merge per tier. **Cross-account S3 read** from RC/MC Lambdas is the main infra loop with internal. **No Worker auto-dispatch on approve** — TA runs only after **`zoa run --execution-id <uuid>`** (params frozen on the row). Shared **`pkg/approval`**, unified **`zoa approve`/`reject`**, and explicit HTTP `{kind}` routes keep laptop/boundary UX aligned with break-glass **activate**.
