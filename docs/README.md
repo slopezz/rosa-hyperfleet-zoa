@@ -59,16 +59,17 @@ Operator procedures and laptop-side behavior.
 
 Cross-pillar Lambda, storage, identity, approval, observability. **Not** the same as `boundary/architecture.md` or pillar `architecture.md` files.
 
-| Document                                           | Description                           |
-| -------------------------------------------------- | ------------------------------------- |
-| [README](platform/README.md)                       | Map of shared docs                    |
-| [Lambda model](platform/lambda-model.md)           | API, Worker, Access                   |
-| [Implementation](platform/implementation.md)       | `pkg/*` code map                      |
-| [Storage](platform/storage.md)                     | DynamoDB, S3                          |
-| [Worker routes](platform/worker-routes.md)         | Scheduled phases (TA + BG + sessions) |
-| [Identity bridge](platform/identity-bridge.md)     | Task id → operator                    |
-| [Approval workflow](platform/approval-workflow.md) | TA + break-glass peer approval        |
-| [Observability](platform/observability.md)         | EMF, Grafana                          |
+| Document                                                             | Description                              |
+| -------------------------------------------------------------------- | ---------------------------------------- |
+| [README](platform/README.md)                                         | Map of shared docs                       |
+| [Lambda model](platform/lambda-model.md)                             | API, Worker, Access                      |
+| [Implementation](platform/implementation.md)                         | `pkg/*` code map                         |
+| [Storage](platform/storage.md)                                       | DynamoDB, S3                             |
+| [Worker routes](platform/worker-routes.md)                           | Scheduled phases (TA + BG + sessions)    |
+| [Identity bridge](platform/identity-bridge.md)                       | Task id → operator                       |
+| [Approval workflow](platform/approval-workflow.md)                   | TA + break-glass peer approval           |
+| [Approval workflow proposal](platform/approval-workflow-proposal.md) | Epic design (directory, CLI, TA execute) |
+| [Observability](platform/observability.md)                           | EMF, Grafana                             |
 
 ## Reference
 

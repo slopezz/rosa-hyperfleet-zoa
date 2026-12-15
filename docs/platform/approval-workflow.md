@@ -2,6 +2,8 @@
 
 Design and behavior for **peer approval** on TAs and break-glass. Target architecture: [ZOA Trusted Actions Authorization (gist)](https://gist.github.com/jmelis/cf4d564ff34909f208557315fd71eed0) (OPA/Rego, approval records, Rover snapshots).
 
+**Implementation proposal (epic):** [approval-workflow-proposal.md](approval-workflow-proposal.md) — directory/S3, shared `pkg/approval`, CLI routing, TA execute-after-approve. This page remains the **operational baseline** for what is in the tree today.
+
 ## Operational status
 
 | Layer                                          | Today                                                                                                                                                                                                                                          |
