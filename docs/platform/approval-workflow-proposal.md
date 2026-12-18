@@ -71,12 +71,12 @@ The snapshot is **organizational policy input**, not authentication.
 
 ### Data minimization (proposed v1 fields)
 
-| Field     | Required | Notes                                                                                      |
-| --------- | -------- | ------------------------------------------------------------------------------------------ |
-| `uid`     | yes      | Same stable id as ZOA `operator`.                                                          |
-| `manager` | yes      | UID of manager; used to resolve hierarchy under configured roots.                          |
-| `country` | optional | Only if we enable country rules in v1; else omit.                                          |
-| `title`   | defer    | Prefer HR `title` only if policy needs IC vs manager; hierarchy may suffice via `manager`. |
+| Field     | Required      | Notes                                                                                                                                                                                                                                                                  |
+| --------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uid`     | yes           | Same stable id as ZOA `operator`.                                                                                                                                                                                                                                      |
+| `manager` | yes           | UID of manager; used to resolve hierarchy under configured roots.                                                                                                                                                                                                      |
+| `country` | optional (v1) | ISO country on roster entries when policy needs it (e.g. `US`, `CA`). **Ship the field in schema** even if v1 policies ignore it — so jurisdiction rules (FedRAMP High US-only approvers, Canada-only paths, etc.) can be turned on without a roster format migration. |
+| `title`   | defer         | Prefer HR `title` only if policy needs IC vs manager; hierarchy may suffice via `manager`.                                                                                                                                                                             |
 
 No email in the object. Roster scope: **current ROSA / Seaplane operators** (exact team list owned by engineering + published process).
 
@@ -188,6 +188,31 @@ We prefer **per-tier granularity** (`eph-dev`, `eph-ci`, `int`, `stage`, `prot`)
 | Session  | `platform_environment` on session row      | From deployment/target at `session_start`; refines tier  |
 
 **Effective policy** = merge(base, override[env], session context) at create/approve time. Catalog may express rules such as **`not_requester: true`** in production tiers while **`allow_self_approval: true`** (or equivalent) in lower tiers. Overrides live in **rosa-seaplane** `config/` (rendered to Lambda env or a small JSON blob) — not in operator hands.
+
+### Catalog approval policy (peer count, directors, country)
+
+Peer requirements live in **`authorization.approval`** on each TA and break-glass profile (gist shape). The engine must support **all** of the following in metadata — even when v1 catalog entries stay `none` or use only a subset:
+
+| Dimension                  | Meaning                                                                                                                                                                                                                                                                                               | v1 expectation                                                                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **`min_count`**            | Number of **distinct** peer approvals required before the row is `approval=approved` (1, 2, …).                                                                                                                                                                                                       | Implement in `pkg/approval` + row tracking (`decided_by` / approval records); first peer-required actions may use `min_count: 1`. |
+| **Director roots**         | Approver must sit in the **management chain** under one or more director UIDs. **`ZOA_APPROVAL_DIRECTOR_UIDS`** supplies runtime roots (comma-separated, **N directors**). Policy may require approvers under **any** listed root or (later) different roots for different actions.                   | Env supports multiple UIDs; hierarchy walk uses roster `manager` links.                                                           |
+| **Country / jurisdiction** | Optional constraints on **requester**, **approver**, or both (roster `country` vs catalog rule such as “approver must be `US`”). Enables scenarios like **US-only approvers** for FedRAMP High or **Canada-only** paths when compliance demands it — exact legal labels TBD with security/compliance. | **Schema and evaluator hooks ready**; **no country gate in shipped catalog until** product/compliance asks for it.                |
+
+Illustrative catalog object (not shipped by default):
+
+```yaml
+authorization:
+  approval:
+    min_count: 2
+    ttl: 4h
+    approver:
+      not_requester: true
+      # Future: country_in: ["US"]  # example FedRAMP-oriented gate
+      # Future: under_director: true  # implied via ZOA_APPROVAL_DIRECTOR_UIDS + roster manager chain
+```
+
+**Distinct approvers:** when `min_count` > 1, the same UID cannot satisfy two slots; audit retains each `decided_by` / timestamp (approval record or repeated fields — implementation detail in core story).
 
 **Rollout (gradual):**
 
@@ -345,14 +370,15 @@ No separate `zoa approval show` unless we later unify output — avoid a third c
 
 ## Authorization policy (open)
 
-v1 rules (example — exact director roots TBD in config):
+Baseline evaluator rules (fail closed):
 
-- Approver UID ∈ snapshot.
-- Approver ≠ requester.
-- Approver in management hierarchy under **any** UID in `ZOA_APPROVAL_DIRECTOR_UIDS` (not hard-coded to “two directors” in code).
-- Optional `country` rules later.
+- Approver UID ∈ snapshot (when directory-backed policy applies).
+- Respect **`min_count`**: accumulate distinct valid approvals until threshold met.
+- **`not_requester`** (and environment **self-approval** overrides) per effective catalog + tier.
+- Approver in management hierarchy under **any** UID in **`ZOA_APPROVAL_DIRECTOR_UIDS`** — **one or several directors** without code changes (env list only).
+- **Country / jurisdiction:** when catalog enables it, match roster **`country`** on requester and/or approver; **v1 ships with this path untyped in catalog** (no FedRAMP/Canada enforcement until compliance defines the rule set).
 
-**Engine:** Go vs embedded OPA/Rego remains open ([approval-workflow.md](approval-workflow.md)). Requirement: **policy behind an interface** either way.
+**Engine:** Go vs embedded OPA/Rego remains open ([approval-workflow.md](approval-workflow.md)). Requirement: **policy behind an interface** either way; Rego can express `min_count`, multi-director trees, and country predicates when we adopt the gist fully.
 
 Audit should record **which directory object** was used (bucket, key, optional `VersionId`; `LastModified` only if we enable freshness rules).
 
@@ -423,24 +449,25 @@ As [Observability](#observability-regional).
 
 ## Open decisions (track in epic)
 
-| #   | Topic                                 | Options / notes                                                            |
-| --- | ------------------------------------- | -------------------------------------------------------------------------- |
-| 1   | Final JSON schema                     | `uid` + `manager` minimum                                                  |
-| 2   | Directory delivery                    | Git file in internal + S3 object (v1) vs upload-only                       |
-| 3   | SSM handoff path (RC)                 | `/infra/zoa/approval-directory` (proposed); mirrors image-registry pattern |
-| 4   | Cross-account S3 read                 | Bucket policy vs central assumable reader role                             |
-| 5   | `ZOA_APPROVAL_DIRECTOR_UIDS`          | Comma-separated; seaplane config per env; v1 single UID                    |
-| 6   | Snapshot freshness                    | Defer / optional (static file)                                             |
-| 7   | Go vs OPA                             | Interface first                                                            |
-| 8   | TA second-step command                | **`zoa run --execution-id <uuid>`** (alias TBD)                            |
-| 9   | HTTP route shape                      | Prefer `/api/v0/approvals/{kind}/{id}/approve` for metrics                 |
-| 10  | Migration from 2-segment compound ids | Dual-parse period?                                                         |
-| 11  | Approval CI on shared ephemeral       | Dedicated test action vs env-only overrides                                |
-| 12  | Country in v1                         | Likely defer                                                               |
-| 13  | `ZOA_PLATFORM_ENVIRONMENT`            | `eph-dev`, `eph-ci`, `int`, `stage`, `prot`                                |
-| 14  | Per-env approval overrides            | seaplane `config/` merge in `pkg/approval`                                 |
-| 15  | Worker `dispatchApproved`             | Remove for peer TA; keep poll/GC/reaper                                    |
-| 16  | IC central operator login (74932)     | Deferred; PR #100 + Jira comment 19738639; not a 60292 dependency          |
+| #   | Topic                                 | Options / notes                                                                                    |
+| --- | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1   | Final JSON schema                     | `uid` + `manager` minimum                                                                          |
+| 2   | Directory delivery                    | Git file in internal + S3 object (v1) vs upload-only                                               |
+| 3   | SSM handoff path (RC)                 | `/infra/zoa/approval-directory` (proposed); mirrors image-registry pattern                         |
+| 4   | Cross-account S3 read                 | Bucket policy vs central assumable reader role                                                     |
+| 5   | `ZOA_APPROVAL_DIRECTOR_UIDS`          | Comma-separated; seaplane config per env; v1 single UID                                            |
+| 6   | Snapshot freshness                    | Defer / optional (static file)                                                                     |
+| 7   | Go vs OPA                             | Interface first                                                                                    |
+| 8   | TA second-step command                | **`zoa run --execution-id <uuid>`** (alias TBD)                                                    |
+| 9   | HTTP route shape                      | Prefer `/api/v0/approvals/{kind}/{id}/approve` for metrics                                         |
+| 10  | Migration from 2-segment compound ids | Dual-parse period?                                                                                 |
+| 11  | Approval CI on shared ephemeral       | Dedicated test action vs env-only overrides                                                        |
+| 12  | Country in v1                         | Schema + evaluator ready; **no** catalog enforcement until compliance defines rules (e.g. US / CA) |
+| 17  | `min_count` > 1                       | Core must count distinct approvers; may land after `min_count: 1` peer paths                       |
+| 13  | `ZOA_PLATFORM_ENVIRONMENT`            | `eph-dev`, `eph-ci`, `int`, `stage`, `prot`                                                        |
+| 14  | Per-env approval overrides            | seaplane `config/` merge in `pkg/approval`                                                         |
+| 15  | Worker `dispatchApproved`             | Remove for peer TA; keep poll/GC/reaper                                                            |
+| 16  | IC central operator login (74932)     | Deferred; PR #100 + Jira comment 19738639; not a 60292 dependency                                  |
 
 ## Summary
 
