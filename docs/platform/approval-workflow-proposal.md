@@ -4,7 +4,7 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Status**       | Proposal (engineering epic — not implemented)                                                                                              |
 | **Last updated** | 2025-12-18                                                                                                                                 |
-| **Jira epic**    | ROSAENG-60292 — draft child stories in [approval-workflow-epic-jira.md](approval-workflow-epic-jira.md)                                    |
+| **Tracking**     | Jira epic **ROSAENG-60292** (paste from local drafts; not stored in this repo)                                                             |
 | **Related**      | [Approval workflow (today)](approval-workflow.md) · [Gist (target authZ)](https://gist.github.com/jmelis/cf4d564ff34909f208557315fd71eed0) |
 
 This document captures **decisions we want to make** and **a direction for implementation**. It supplements [approval-workflow.md](approval-workflow.md), which describes what is already in the tree. Nothing here is a frozen contract until the epic lands and docs are updated accordingly.
@@ -30,7 +30,7 @@ This document captures **decisions we want to make** and **a direction for imple
 | Topic                    | Decision                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Approver UX**          | When create/run returns **approval required**, the API includes a **copy-paste hint** — a ready-made CLI line. **Primary path:** laptop → **Access** (`zoa action approve <deployment>/<execution-id>` / `zoa breakglass approve <deployment>/<request-id>`). Boundary → **API** with pillar commands is also supported.                                                                                                |
-| **CLI pillars**          | Approve/reject live under **`zoa action …`** and **`zoa breakglass …`** (not root `zoa approve` with a type flag) so Access/API know store and pillar without UUID table probes. Align TA under `zoa action` before peer approval ships ([ROSAENG-60292](approval-workflow-epic-jira.md)).                                                                                                                              |
+| **CLI pillars**          | Approve/reject live under **`zoa action …`** and **`zoa breakglass …`** (not root `zoa approve` with a type flag) so Access/API know store and pillar without UUID table probes. Align TA under `zoa action` before peer approval ships.                                                                                                                                                                                |
 | **Access Lambda**        | Today Access owns sessions, targets, and deployments. Extend the **Access route surface** for approve/reject on **both** break-glass and TA (same per-mode allowlisting as existing Access handlers). Most approvers use laptop/Access.                                                                                                                                                                                 |
 | **Platform environment** | Seaplane GitOps sets tier per deployment (`eph-dev`, `eph-ci`, `int`, `stage`, `prot`, …). Central-account **deployment/target registry** (SSM) carries **`environment`** per entry. **`session_start`** copies it onto the **session** for policy context. Catalog rules may allow **self-approval** in lower/non-prod tiers and forbid it in production — ephemeral CI can exercise the full flow with one principal. |
 | **Audit fields**         | Peer decisions record **`decided_by`**, **`decided_at`**, and directory metadata used at decision time (see shared row model below).                                                                                                                                                                                                                                                                                    |
@@ -111,7 +111,9 @@ Internal does **not** expect operators to hardcode bucket names in the seaplane 
 
 3. ZOA Lambdas call **S3 GetObject** in the **central** account at approve time (or load once per invocation). The JSON body is **not** stored in SSM.
 
-Central-account SSM under `/zoa/deployments/*` remains the **laptop deployment discovery** contract (written by regional `zoa-access` Terraform). The approval-directory parameter is an **internal → RC infrastructure contract**, analogous to other `/infra/*` params.
+**Deployment and target registry (central account):** extend each record published to central-account SSM (deployments and targets) with an **`environment`** field using the same tier vocabulary as `ZOA_PLATFORM_ENVIRONMENT`. Access **`session_start`** reads the selected deployment/target and stores **`platform_environment`** on the **session** row (and may inject into the boundary task env). Policy merge uses session environment plus catalog `authorization.approval` — e.g. **allow self-approval** in `eph-dev` / `eph-ci` / other non-prod tiers, **deny** in `prot` — so ephemeral CI can run the full approve flow with one principal without weakening production.
+
+Central-account SSM under `/zoa/deployments/*` remains the **laptop deployment discovery** contract (written by regional `zoa-access` Terraform); discovery tables show an **ENVIRONMENT** column. The approval-directory parameter is an **internal → RC infrastructure contract**, analogous to other `/infra/*` params.
 
 ### Cross-account access (central bucket, RC/MC Lambdas)
 
@@ -174,8 +176,9 @@ We prefer **per-tier granularity** (`eph-dev`, `eph-ci`, `int`, `stage`, `prot`)
 | -------- | ------------------------------------------ | -------------------------------------------------------- |
 | Base     | Action / profile code                      | `authorization.approval: none` or peer object in catalog |
 | Override | Config keyed by `ZOA_PLATFORM_ENVIRONMENT` | `stage` overrides for `aws_write` break-glass only       |
+| Session  | `platform_environment` on session row      | From deployment/target at `session_start`; refines tier  |
 
-**Effective policy** = merge(base, override[env]) at create/approve time. Overrides live in **rosa-seaplane** `config/` (rendered to Lambda env or a small JSON blob) — not in operator hands.
+**Effective policy** = merge(base, override[env], session context) at create/approve time. Catalog may express rules such as **`not_requester: true`** in production tiers while **`allow_self_approval: true`** (or equivalent) in lower tiers. Overrides live in **rosa-seaplane** `config/` (rendered to Lambda env or a small JSON blob) — not in operator hands.
 
 **Rollout (gradual):**
 
@@ -238,14 +241,14 @@ Update **worker-routes.md** and metrics when this lands so operators are not tol
 
 **Flow:**
 
-1. **First `zoa run`** (action + params + `--reason`): if effective policy requires approval, API **creates** execution row (`approval=pending`, lifecycle **not** dispatched), returns **`approval_required`** with `execution_id` and **hints** (approve commands + eventual execute command).
-2. Requester gets peers to approve (`zoa approve …`, `--wait` optional).
+1. **First `zoa action run`** (action + params + `--reason`): if effective policy requires approval, API **creates** execution row (`approval=pending`, lifecycle **not** dispatched), returns **`approval_required`** with `execution_id` and an **`approval_hint`** (copy-paste CLI for an approver — laptop Access line is primary; boundary line optional).
+2. Requester asks peers **out-of-band** (no notifier in v1); peers run pillar approve commands (`zoa action approve …` / `zoa breakglass approve …`).
 3. **Second step — one identifier, no repeated action line:**
 
 **Recommended (epic default):**
 
 ```bash
-zoa run --execution-id <uuid>
+zoa action run --execution-id <uuid>
 ```
 
 - CLI may omit action/params on the wire; server loads row, verifies `approval=approved`, params hash unchanged, same operator/session rules as create, then **dispatches** (sync in API or async Job — same as today’s dispatch path, but **only here**).
@@ -256,12 +259,20 @@ zoa run --execution-id <uuid>
 **Boundary vs laptop:** same flag and id; boundary uses `ZOA_API_URL` scope. Hint text:
 
 ```text
-After approval: zoa run --execution-id <uuid>
+After approval: zoa action run --execution-id <uuid>
 ```
 
-**HTTP:** `POST /api/v0/executions/{id}/dispatch` (or `POST /api/v0/actions/{action}/executions/{id}/dispatch` if we want action in path for metrics only — **id** is authoritative). Not triggered by Worker.
+**HTTP:** `POST /api/v0/executions/{id}/dispatch` (or pillar-nested path if metrics need action name — **id** is authoritative). Not triggered by Worker.
 
-Break-glass analogue: `request` → approve → **`activate <id>`**; TA analogue: `run` (create) → approve → **`run --execution-id <id>`** (dispatch).
+Break-glass analogue: `request` → approve → **`activate <id>`**; TA analogue: `action run` (create) → approve → **`action run --execution-id <id>`** (dispatch).
+
+### Access Lambda (laptop approve/reject)
+
+**HANDLER_MODE=access** today registers sessions, targets, deployments, and provisional `POST /api/v0/approve|reject/{id}`. Epic work:
+
+- Extend **Access route registration** so laptop approve/reject is supported for **both** break-glass and TA executions (same per-mode allowlist pattern as existing Access handlers).
+- May require **execution store** on Access or forwarding to the correct regional API for MC-scoped rows — design in implementation; **most approvers use laptop → Access**, not boundary.
+- Pillar-explicit HTTP on Access (and API) replaces long-term reliance on break-glass-first UUID table probe.
 
 ## CLI and HTTP routing
 
@@ -316,10 +327,10 @@ Deprecated during migration: shared `POST /api/v0/approve/{id}` only as a thin w
 
 ### Inspection before approve
 
-| Pillar      | Today / proposed          |
-| ----------- | ------------------------- |
-| Break-glass | `zoa breakglass get <id>` |
-| TA          | `zoa get <execution-id>`  |
+| Pillar      | Today / proposed                                         |
+| ----------- | -------------------------------------------------------- |
+| Break-glass | `zoa breakglass get <id>`                                |
+| TA          | `zoa action get <execution-id>` (after pillar migration) |
 
 No separate `zoa approval show` unless we later unify output — avoid a third command tree unless unified UX wins.
 
@@ -343,19 +354,63 @@ Audit should record **which directory object** was used (bucket, key, optional `
 | Human (SAML)     | UID on STS session name                  | In snapshot if they are approvers                                                                                                  |
 | Prow / e2e robot | e.g. `seaplane-e2e` or dedicated CI role | **Not** in human roster — use catalog `none`, env overrides, or **two test principals** with distinct session names for peer tests |
 
-Peer-approval e2e needs **two** authenticated principals (requester ≠ approver). That is a **harness** concern, not `ldap.json` in the product path.
+Peer-approval e2e uses **two** principals when self-approval is off. In **ephemeral / lower tiers**, policy may allow **self-approval** so one CI principal can request and approve to prove laptop (Access) and boundary (API) paths without a second human.
+
+### E2E expectations (functional suite)
+
+- Happy path: `zoa action run` → `zoa action approve` → explicit dispatch; `zoa breakglass request` → `zoa breakglass approve` → `zoa breakglass activate`.
+- **Dual surface:** at least one spec approves from **laptop via Access** (compound `deployment/id`); at least one from **boundary via API** pillar commands.
+- Assert **`approval_hint`** on `approval_required` responses; assert approve alone does **not** dispatch TA.
+- Negatives: dispatch before approve, invalid id; self-approve **rejected** when environment is production-class; self-approve **allowed** in ephemeral when configured.
+- Regression: catalog `authorization.approval: none` smoke unchanged (`docs/e2e-testing.md` labels).
+
+### Observability (regional)
+
+- EMF/Prometheus on Access and API: approval outcomes by pillar, `policy_denied`, `directory_load_error` (names TBD).
+- **rosa-seaplane** `alerting-rules` PrometheusRule CRs; promtool / e2e-monitoring where applicable.
+- IC can correlate approval and directory failures in Thanos/Grafana.
+
+## Delivery workstreams (ROSAENG-60292)
+
+Suggested dependency order: **internal directory (4)** → parallel **pillar CLI (1)**, **seaplane infra (3)**, **core (2)** → **steady-state docs (5)** with 1+2+3+4 → **e2e (6)** and **observability (7)** with core.
+
+### 1 — CLI pillar alignment (`rosa-hyperfleet-zoa`)
+
+Move Trusted Actions under **`zoa action …`**; keep **`zoa session …`** and **`zoa breakglass …`** as peer families. Shared **list/history** (`mine` vs fleet, OPERATOR column on history only) via `listscope.go`, `register*ListFlags`, `pkg/api/list_query.go`, Access `mine=true` and session get. Root command groups in `internal/cli/root.go`. Target verbs: `zoa action catalog|describe|run|list|history|get|…`; `zoa session start|join|list|history|get|terminate`; `zoa breakglass catalog|…|activate`. Short-lived compat for root TA commands and API skew — not steady-state docs. **Done when:** cli-reference trees match; list/history contract identical across pillars; smoke e2e uses pillar commands.
+
+### 2 — Approval core (`rosa-hyperfleet-zoa`)
+
+**`pkg/approval`:** directory provider, policy (fail closed), shared approve/reject, audit (`decided_by`, `decided_at`, directory metadata). Refactor from `breakglass_workflow` / `breakglass_approval`. Executions gain **`approval`** column; no dispatch on create when peers required; remove Worker **`dispatchApproved`** / approval-driven `route=execute`. **TA second step:** `zoa action run --execution-id` (frozen params). **CLI:** `zoa action approve|reject`, `zoa breakglass approve|reject`; laptop `deployment/id`. **Access + API** pillar routes; list filters `--approval`, `--decided-by` on action list/history. **No notifications;** **`approval_hint`** on `approval_required`. Session **`platform_environment`** at policy time. **Done when:** pillar routing is contract; peer TA/break-glass flows match product table above; tests cover policy, hints, self-approval by tier.
+
+### 3 — Seaplane infrastructure (`rosa-seaplane`)
+
+Thread `/infra/zoa/approval-directory` SSM into `config/` render and `zoa-access` / `zoa-lambda` Terraform: `ZOA_APPROVAL_*`, `ZOA_APPROVAL_DIRECTOR_UIDS`, `ZOA_PLATFORM_ENVIRONMENT`. IAM `s3:GetObject` on central roster (RC + MC). `platform_environment` in `config/<env>/defaults.yaml`. Central registry **deployment/target `environment`** field; Tekton e2e inputs. Optional boundary env at session_start. **Done when:** plan shows Lambda env populated; registry carries environment; ZOA session_start contract documented.
+
+### 4 — Internal directory (`rosa-seaplane-internal`)
+
+Central private S3 bucket, Git-reviewed roster JSON (`uid`, `manager`; no email v1), bucket policy for RC/MC roles, RC SSM coordinates JSON. Runbook for roster updates. IdC is follow-on, not v1 blocker. **Done when:** apply creates bucket + object + SSM; sample roster supports core integration tests.
+
+### 5 — Steady-state documentation (cross-repo)
+
+Operator docs only in shipping repos: `approval-workflow.md`, cli-reference, api-reference, worker-routes, lambda-model, execution guides — **no** internal proposal in operator paths. Covers pillar approve/reject, two-step TA, no notifiers, hints, environment/self-approval. Closes when 1–4 ship.
+
+### 6 — E2E
+
+As [E2E expectations](#e2e-expectations-functional-suite).
+
+### 7 — Observability
+
+As [Observability](#observability-regional).
 
 ## Implementation phases (suggested)
 
-1. **Terraform (internal):** central S3 (+ optional Git-backed JSON object); RC SSM `/infra/zoa/approval-directory`; cross-account bucket policy; document publish process.
-2. **Terraform (seaplane):** read SSM → Lambda env (bucket/key/directors); IAM `s3:GetObject` on central bucket for Access + API roles (RC + MC).
-3. **`pkg/approval`:** extract break-glass peer logic; directory reader (no cache v1).
-4. **HTTP/CLI:** `/api/v0/approvals/{kind}/{id}/…` + unified `zoa approve`/`reject`; deprecate probe.
-5. **Seaplane / CI:** plumb `ZOA_PLATFORM_ENVIRONMENT` (`eph-dev` \| `eph-ci` \| `int` \| `stage` \| `prot`); optional RC SSM mirror.
-6. **TA schema:** `approval` column + API dispatch gating; **remove `dispatchApproved` / approval-driven `route=execute`**.
-7. **TA UX:** `approval_required` + `zoa run --execution-id <uuid>` (+ docs/hints).
-8. **Catalog + env merge:** opt-in overrides (e.g. stage break-glass read vs write); conformance tests.
-9. **Docs / API reference / worker-routes** sync; retire provisional sections in [approval-workflow.md](approval-workflow.md).
+1. **Terraform (internal):** central S3 (+ Git-backed JSON); RC SSM `/infra/zoa/approval-directory`; cross-account bucket policy.
+2. **Terraform (seaplane):** SSM → Lambda env; registry `environment` on deployments/targets; IAM central S3 read (Access + API, RC + MC).
+3. **Pillar CLI:** `zoa action` / aligned list-history; prerequisite for pillar approve commands.
+4. **`pkg/approval` + HTTP/CLI:** pillar approve/reject on Access and API; deprecate UUID probe; `approval_hint`.
+5. **TA schema + Worker:** `approval` column; remove `dispatchApproved`; `zoa action run --execution-id`.
+6. **Catalog + env merge:** overrides and self-approval rules by tier; conformance tests.
+7. **E2E + observability +** sync [approval-workflow.md](approval-workflow.md) for operators.
 
 ## Open decisions (track in epic)
 
@@ -379,4 +434,4 @@ Peer-approval e2e needs **two** authenticated principals (requester ≠ approver
 
 ## Summary
 
-We can ship peer approval **before Identity Center** with a **static roster** (Git → central S3) and **internal RC SSM** feeding **seaplane** Lambda env, plus **`ZOA_APPROVAL_DIRECTOR_UIDS`** and **`ZOA_PLATFORM_ENVIRONMENT`** for policy merge per tier. **Cross-account S3 read** from RC/MC Lambdas is the main infra loop with internal. **No notifications in v1** — copy-paste hints plus manual peer outreach. **No Worker auto-dispatch on approve** — TA runs only after an explicit second step (e.g. **`zoa action run --execution-id <uuid>`**, params frozen on the row). Shared **`pkg/approval`**, **pillar approve/reject**, session **environment** from central registry, and explicit HTTP routes keep laptop (Access) and boundary (API) aligned with break-glass **activate**. Jira breakdown: [approval-workflow-epic-jira.md](approval-workflow-epic-jira.md).
+We can ship peer approval **before Identity Center** with a **static roster** (Git → central S3) and **internal RC SSM** feeding **seaplane** Lambda env, plus **`ZOA_APPROVAL_DIRECTOR_UIDS`** and **`ZOA_PLATFORM_ENVIRONMENT`** for policy merge per tier and **session environment** from the central deployment/target registry. **Cross-account S3 read** from RC/MC Lambdas is the main infra loop with internal. **No notifications in v1** — **`approval_hint`** copy-paste plus manual peer outreach. **No Worker auto-dispatch on approve** — TA runs only after **`zoa action run --execution-id <uuid>`**. Shared **`pkg/approval`**, **pillar approve/reject** on **Access (primary)** and **API (boundary)**, and explicit HTTP routes keep UX aligned with break-glass **activate**. Full workstream list: [Delivery workstreams](#delivery-workstreams-rosaeng-60292).
