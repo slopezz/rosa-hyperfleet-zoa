@@ -1,11 +1,11 @@
 # ZOA approval workflow — implementation proposal
 
-| Field            | Value                                                                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Status**       | Proposal (engineering epic — not implemented)                                                                                              |
-| **Last updated** | 2025-12-18                                                                                                                                 |
-| **Tracking**     | Jira epic **ROSAENG-60292** (paste from local drafts; not stored in this repo)                                                             |
-| **Related**      | [Approval workflow (today)](approval-workflow.md) · [Gist (target authZ)](https://gist.github.com/jmelis/cf4d564ff34909f208557315fd71eed0) |
+| Field            | Value                                                                                                                                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Status**       | Proposal (engineering epic — not implemented)                                                                                                                                                                                                   |
+| **Last updated** | 2025-12-18                                                                                                                                                                                                                                      |
+| **Tracking**     | Jira epic **ROSAENG-60292** (paste from local drafts; not stored in this repo)                                                                                                                                                                  |
+| **Related**      | [Approval workflow (today)](approval-workflow.md) · [Gist (target authZ)](https://gist.github.com/jmelis/cf4d564ff34909f208557315fd71eed0) · [ROSAENG-74932](https://redhat.atlassian.net/browse/ROSAENG-74932) (IC operator access — deferred) |
 
 This document captures **decisions we want to make** and **a direction for implementation**. It supplements [approval-workflow.md](approval-workflow.md), which describes what is already in the tree. Nothing here is a frozen contract until the epic lands and docs are updated accordingly.
 
@@ -22,7 +22,8 @@ This document captures **decisions we want to make** and **a direction for imple
 - Web UI or separate approval product surface.
 - **Approval notifications (v1)** — no Slack, email, or PagerDuty when something waits on peers. The requester asks a colleague out-of-band.
 - Global Red Hat employee directory.
-- IAM Identity Center as a hard dependency (keep a pluggable **directory provider** interface).
+- IAM Identity Center as a hard dependency for **approval** (keep a pluggable **directory provider** interface; v1 uses interim S3 roster).
+- **IAM Identity Center for central ZOA operator login** ([ROSAENG-74932](https://redhat.atlassian.net/browse/ROSAENG-74932)) — design started in [this comment](https://redhat.atlassian.net/browse/ROSAENG-74932?focusedCommentId=19738639) and [rosa-enhancements PR #100](https://github.com/openshift-online/rosa-enhancements/pull/100); **not pursuing for now** because it needs **RH IT** (IBM IGA / SCIM), **FinOps / AWS payer account owners** (rh-control, osd-staging-1), org policies, and related security stakeholders — unrelated blocker to shipping peer approval on today’s SAML/`rh-aws-saml-login` path.
 - Auto-executing TA or break-glass on approve (see [Execution after approval](#execution-after-approval)).
 
 ## Product decisions (2025-12-18)
@@ -50,6 +51,14 @@ This document captures **decisions we want to make** and **a direction for imple
 We intend to **replace** provisional UUID probing with **pillar-explicit** routing (CLI + HTTP).
 
 ## Interim employee directory (no Identity Center yet)
+
+### IAM Identity Center (operator access) — related work, deferred
+
+**Distinct from the approval roster:** [ROSAENG-74932](https://redhat.atlassian.net/browse/ROSAENG-74932) and [rosa-enhancements PR #100](https://github.com/openshift-online/rosa-enhancements/pull/100) describe replacing RH SSO / per-central SAML with **rh-control IAM Identity Center**, IBM **IGA → SCIM**, a **ZOA hub** account, and CLI **`zoa --environment`** for workforce central credentials. That thread was opened in [Jira comment 19738639](https://redhat.atlassian.net/browse/ROSAENG-74932?focusedCommentId=19738639) on ROSAENG-74932.
+
+**Status:** exploratory / stakeholder doc only — **we are not merging or executing that path yet.** It depends on other teams (**RH IT**, **AWS payer account owners** on rh-control and osd-staging-1, FinOps SCP inputs, HP Security). **ROSAENG-60292** (peer approval) does **not** wait on IC login landing.
+
+**Implication for approval:** operator identity on the wire remains **`operator` from STS** (today’s SAML session name). The **interim approver snapshot** (Git → central S3) is the v1 policy input for “who may approve.” Later, a **directory provider** could source from IC/IGA instead of static JSON without changing pillar approve/reject UX — same interface as noted in [Jaime’s gist](https://gist.github.com/jmelis/cf4d564ff34909f208557315fd71eed0).
 
 ### Role of the snapshot
 
@@ -431,6 +440,7 @@ As [Observability](#observability-regional).
 | 13  | `ZOA_PLATFORM_ENVIRONMENT`            | `eph-dev`, `eph-ci`, `int`, `stage`, `prot`                                |
 | 14  | Per-env approval overrides            | seaplane `config/` merge in `pkg/approval`                                 |
 | 15  | Worker `dispatchApproved`             | Remove for peer TA; keep poll/GC/reaper                                    |
+| 16  | IC central operator login (74932)     | Deferred; PR #100 + Jira comment 19738639; not a 60292 dependency          |
 
 ## Summary
 
