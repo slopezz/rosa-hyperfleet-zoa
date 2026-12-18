@@ -38,8 +38,8 @@ func (a *getSecretAction) Metadata() ActionMetadata {
 		TargetTypes:    []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds: 60,
 		Examples: []string{
-			"zoa run get_secret -n openshift-config --name pull-secret --reason ROSAENG-1234",
-			"zoa run get_secret -n grafana -l app=grafana --reason ROSAENG-1234",
+			"zoa action run get_secret -n openshift-config --name pull-secret --reason ROSAENG-1234",
+			"zoa action run get_secret -n grafana -l app=grafana --reason ROSAENG-1234",
 		},
 		Parameters: []ParameterDef{
 			{Name: "namespace", Required: true, Description: "Target namespace (HCP namespaces blocked)"},

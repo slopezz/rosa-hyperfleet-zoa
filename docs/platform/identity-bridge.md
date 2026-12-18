@@ -4,7 +4,7 @@ The **identity bridge** is how ZOA attributes **Trusted Actions**, **break-glass
 
 **`operator`** in ZOA is the **entity that started the session** — typically an SRE username from the invoker ARN’s STS session name, but the same field holds any non-spoofable id from that ARN (e.g. CI automation, integration principal). It is not limited to human users.
 
-**Full chain (laptop → boundary → API):** [Operator workflow #4](../guides/operator-workflow.md#4-start-session-join-exec-and-ownership) (`zoa run`, break-glass `request` / `activate`, and other API routes on `ZOA_API_URL`).  
+**Full chain (laptop → boundary → API):** [Operator workflow #4](../guides/operator-workflow.md#4-start-session-join-exec-and-ownership) (`zoa action run`, break-glass `request` / `activate`, and other API routes on `ZOA_API_URL`).  
 **Operator guide (credentials and workflow):** [Operator workflow — Identity and SigV4](../guides/operator-workflow.md#identity-and-sigv4).  
 **Session row storage and GSIs:** [Storage — boundary sessions](storage.md#boundary-sessions).  
 **Break-glass rows (`operator`, `req_session_id`, …):** [Storage — break-glass](storage.md#break-glass).
@@ -100,7 +100,7 @@ sequenceDiagram
   Access->>DDB: operator, signer_arn, sessionId
   Access->>Task: RunTask
   Access->>DDB: task_id = ECS task UUID
-  Task->>API: zoa run / break-glass (task role ARN, session name = task_id)
+  Task->>API: zoa action run / break-glass (task role ARN, session name = task_id)
   API->>DDB: GetByTaskID(task_id)
   DDB-->>API: operator, sessionId
   API->>API: record execution, audit, and/or break-glass row with session operator
@@ -132,7 +132,7 @@ Sustained miss/error alerts mean **fix mapping or timing** (misconfiguration, ra
 | Field        | Meaning                                          | Sessions (Access)  | Executions / audit / break-glass (API)                                                       |
 | ------------ | ------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------- |
 | `operator`   | Session owner id (e.g. `slopezma`, CI principal) | At `session_start` | Bridge hit; or ECS task id when [bridge unresolved](#bridge-unresolved-miss-or-dynamo-error) |
-| `signer_arn` | SigV4 caller ARN for this event                  | Invoker at start   | **Per-task** task-role ARN on boundary API calls (`zoa run`, break-glass, …)                 |
+| `signer_arn` | SigV4 caller ARN for this event                  | Invoker at start   | **Per-task** task-role ARN on boundary API calls (`zoa action run`, break-glass, …)          |
 | `session_id` | **ZOA boundary** session UUID                    | Table PK           | Set when bridge hits (`session_id` on executions/audit; `req_session_id` on break-glass)     |
 | `account_id` | Caller AWS account                               | At start           | On API requests                                                                              |
 
@@ -140,14 +140,14 @@ Sustained miss/error alerts mean **fix mapping or timing** (misconfiguration, ra
 
 ## Implementation references
 
-| Component             | Location                                           |
-| --------------------- | -------------------------------------------------- |
-| Bridge algorithm      | `pkg/api/identity.go` — `ResolveIdentity`          |
-| IAM caller on request | `pkg/lambdahttp` — authorizer `userArn` in context |
-| Access session writes | `pkg/api/access.go`                                |
-| Session store + GSI   | `pkg/store/session.go` — `GetByTaskID`             |
-| Audit on API          | `pkg/api/router.go`, `pkg/api/dispatch.go`         |
-| Break-glass create    | `pkg/api/breakglass.go` — `resolveIdentity`        |
+| Component             | Location                                            |
+| --------------------- | --------------------------------------------------- |
+| Bridge algorithm      | `pkg/api/identity.go` — `ResolveIdentity`           |
+| IAM caller on request | `pkg/lambdahttp` — authorizer `userArn` in context  |
+| Access session writes | `pkg/api/access.go`                                 |
+| Session store + GSI   | `pkg/store/session.go` — `GetByTaskID`              |
+| Audit on API          | `pkg/api/router.go`, `pkg/api/action_run.go`        |
+| Break-glass create    | `pkg/api/breakglass_request.go` — `resolveIdentity` |
 
 ## Observability
 

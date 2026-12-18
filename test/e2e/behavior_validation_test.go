@@ -47,7 +47,7 @@ var _ = Describe("parameter validation", func() {
 		It("rejects invalid reason format", func() {
 			tgt := targets[0]
 			// Run without the helper (which auto-adds valid reason)
-			out, err := runZoa(tgt, "run", "get_resource",
+			out, err := runZoa(tgt, "action", "run", "get_resource",
 				"--resource", "nodes",
 				"--reason", "invalid-format")
 			Expect(err).To(HaveOccurred())

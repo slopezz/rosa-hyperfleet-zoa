@@ -4,7 +4,7 @@ Guidance for AI coding assistants working in this repository.
 
 ## What this repo is
 
-**rosa-seaplane-zoa** implements **Zero Operator Access (ZOA)** for ROSA HCP Seaplane: CLI, Lambdas, boundary container, Trusted Actions (TAs), and operator docs. Operators do **not** use `kubectl` or `zoa run` on the laptop — they **`zoa session start`**, work in **ECS Exec** inside an audited **boundary** task, then run TAs from there.
+**rosa-seaplane-zoa** implements **Zero Operator Access (ZOA)** for ROSA HCP Seaplane: CLI, Lambdas, boundary container, Trusted Actions (TAs), and operator docs. Operators do **not** use `kubectl` or `zoa action run` on the laptop — they **`zoa session start`**, work in **ECS Exec** inside an audited **boundary** task, then run TAs from there.
 
 **Tech stack**: Go 1.26, Cobra, AWS SDK v2, AWS Lambda (container images), DynamoDB, S3, EventBridge, ECS Fargate, Kubernetes client-go.
 
@@ -15,7 +15,7 @@ Guidance for AI coding assistants working in this repository.
 | Pillar              | Status  | Role                                                                            |
 | ------------------- | ------- | ------------------------------------------------------------------------------- |
 | **Boundary**        | Shipped | Ephemeral ECS Fargate shell per target VPC; entry point for all operator work   |
-| **Trusted Actions** | Shipped | Audited `zoa run` from inside the boundary; ephemeral per-execution RBAC        |
+| **Trusted Actions** | Shipped | Audited `zoa action run` from inside the boundary; ephemeral per-execution RBAC        |
 | **Break-glass**     | Shipped | Audited scoped `kubectl`/`aws` from boundary — see `docs/break-glass/README.md` |
 
 ## Architecture (short)
@@ -64,7 +64,7 @@ Start at **`docs/README.md`**. Do not duplicate long architecture in agent promp
 | `cmd/zoa/`                                                               | CLI (`session`, `run`, `audit`, …)                                                                                                                            |
 | `cmd/zoa-lambda/`                                                        | Lambda entry (`HANDLER_MODE=api\|worker\|access`)                                                                                                             |
 | `cmd/zoa-runner/`                                                        | Async Job entrypoint in target EKS                                                                                                                            |
-| `internal/cli/`                                                          | Cobra wiring (TA: `run`/`get`/`runs`/`actions`/`describe`; sessions: `session.go` + `session_<cmd>.go`; break-glass: `breakglass.go` + `breakglass_<cmd>.go`) |
+| `internal/cli/`                                                          | Cobra wiring (TA: action pillar (`action.go`, `action_*.go`); sessions: `session.go` + `session_<cmd>.go`; break-glass: `breakglass.go` + `breakglass_<cmd>.go`) |
 | `internal/client/`                                                       | SigV4 HTTP to Function URLs                                                                                                                                   |
 | `pkg/api/`                                                               | HTTP routes (API + Access); TA + break-glass + sessions                                                                                                       |
 | `pkg/handler/`                                                           | Lambda event router (HTTP, schedules, execute events)                                                                                                         |
@@ -94,7 +94,7 @@ make images-push      # dev: push lambda + runner + boundary to Quay (see Makefi
 ## Important invariants
 
 - **Laptop**: Access Lambda URL (SSM autodiscovery / `zoa` config) — not `ZOA_API_URL`.
-- **Boundary**: `ZOA_API_URL` points at **API** Lambda in that VPC; optional `ZOA_REASON` default for `zoa run`.
+- **Boundary**: `ZOA_API_URL` points at **API** Lambda in that VPC; optional `ZOA_REASON` default for `zoa action run`.
 - **TAs**: `pkg/actions/` register via `init()`; conformance enforces naming, RBAC, timeouts, tests.
 - **Scopes**: `kube` (RBAC required) vs `aws` (no RBAC in metadata).
 - **Modes**: sync (in-Lambda) vs async (K8s Job + runner).

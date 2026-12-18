@@ -9,7 +9,7 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("zoa run VPC endpoint aws actions", func() {
+var _ = Describe("zoa action run VPC endpoint aws actions", func() {
 	for _, tgt := range targets {
 		tgt := tgt
 

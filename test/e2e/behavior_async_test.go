@@ -20,7 +20,7 @@ var _ = Describe("async execution", func() {
 			// works end-to-end. Limited to one test because async executions wait
 			// for EventBridge reconciler (~60s each) — keeping smoke fast (~2min).
 			It("dispatches async and waits for completion", Label("smoke"), func() {
-				out, err := runZoa(tgt, "run", "get_resource",
+				out, err := runZoa(tgt, "action", "run", "get_resource",
 					"--reason", reasonValue,
 					"--resource", "nodes",
 					"--execution-mode", "async",
@@ -41,7 +41,7 @@ var _ = Describe("async execution", func() {
 			})
 
 			It("dispatches async fire-and-forget (no --wait)", func() {
-				out, err := runZoa(tgt, "run", "get_resource",
+				out, err := runZoa(tgt, "action", "run", "get_resource",
 					"--reason", reasonValue,
 					"--resource", "nodes",
 					"--execution-mode", "async",
@@ -61,7 +61,7 @@ var _ = Describe("async execution", func() {
 
 				// Eventually completes (reconciler picks it up)
 				Eventually(func() string {
-					getOut, getErr := runZoa(tgt, "get", exec.ID, "-o", "json")
+					getOut, getErr := runZoa(tgt, "action", "get", exec.ID, "-o", "json")
 					Expect(getErr).NotTo(HaveOccurred(), getOut)
 					jsonOut := extractJSON(getOut)
 					var result struct {
@@ -73,7 +73,7 @@ var _ = Describe("async execution", func() {
 			})
 
 			It("async write TA with --wait", func() {
-				out, err := runZoa(tgt, "run", "rollout_restart",
+				out, err := runZoa(tgt, "action", "run", "rollout_restart",
 					"--reason", reasonValue,
 					"--namespace", coreDNSNamespace,
 					"--resource", "deployment",

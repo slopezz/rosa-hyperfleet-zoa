@@ -4,19 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/version"
-	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
-	"github.com/openshift-online/rosa-seaplane-zoa/pkg/breakglass"
-	"github.com/openshift-online/rosa-seaplane-zoa/pkg/catalog"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/config"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/executor"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/metrics"
@@ -131,28 +125,28 @@ func (h *Handler) registerRoutes() {
 	})
 
 	// TA execution
-	h.mux.HandleFunc("POST "+PathTrustedActions+"/{action}/run", h.handleCreateRoute)
+	h.mux.HandleFunc("POST "+PathActionCatalog+"/{action}/run", h.handleActionRunRoute)
 
 	// Execution queries
-	h.mux.HandleFunc("GET "+PathTrustedActionsRuns+"/{id}/output", h.handleOutputRoute)
-	h.mux.HandleFunc("GET "+PathTrustedActionsRuns+"/{id}/logs", h.handleLogsRoute)
-	h.mux.HandleFunc("GET "+PathTrustedActionsRuns+"/{id}", h.handleGetExecutionRoute)
-	h.mux.HandleFunc("GET "+PathTrustedActionsRuns, h.handleListExecutions)
+	h.mux.HandleFunc("GET "+PathActionRuns+"/{id}/output", h.handleActionExecutionOutputRoute)
+	h.mux.HandleFunc("GET "+PathActionRuns+"/{id}/logs", h.handleActionExecutionLogsRoute)
+	h.mux.HandleFunc("GET "+PathActionRuns+"/{id}", h.handleActionExecutionGetRoute)
+	h.mux.HandleFunc("GET "+PathActionRuns, h.handleActionExecutionList)
 
 	// Audit (must register before /{action})
 	h.mux.HandleFunc("GET "+PathAudit, h.handleAudit)
 
 	// TA metadata
-	h.mux.HandleFunc("GET "+PathTrustedActions+"/{action}", h.handleDescribeActionRoute)
-	h.mux.HandleFunc("GET "+PathTrustedActions, h.handleListActions)
+	h.mux.HandleFunc("GET "+PathActionCatalog+"/{action}", h.handleActionCatalogDescribeRoute)
+	h.mux.HandleFunc("GET "+PathActionCatalog, h.handleActionCatalogList)
 
-	// Break-glass (register scopes before /{scope} patterns if extended)
-	h.mux.HandleFunc("GET "+PathBreakglassProfiles, h.handleListBreakglassProfiles)
-	h.mux.HandleFunc("GET "+PathBreakglassProfiles+"/{name}", h.handleDescribeBreakglassProfile)
-	h.mux.HandleFunc("POST "+PathBreakglassRequests, h.handleCreateBreakglassRequest)
-	h.mux.HandleFunc("GET "+PathBreakglassRequests+"/{id}", h.handleGetBreakglassRequest)
-	h.mux.HandleFunc("GET "+PathBreakglassRequests, h.handleListBreakglassRequests)
-	h.mux.HandleFunc("POST "+PathBreakglassRequests+"/{id}/activate", h.handleActivateBreakglassRequest)
+	// Break-glass catalog + requests
+	h.mux.HandleFunc("GET "+PathBreakglassCatalog, h.handleBreakglassCatalogList)
+	h.mux.HandleFunc("GET "+PathBreakglassCatalog+"/{name}", h.handleBreakglassCatalogDescribe)
+	h.mux.HandleFunc("POST "+PathBreakglassRequests, h.handleBreakglassRequestCreate)
+	h.mux.HandleFunc("GET "+PathBreakglassRequests+"/{id}", h.handleBreakglassRequestGet)
+	h.mux.HandleFunc("GET "+PathBreakglassRequests, h.handleBreakglassRequestList)
+	h.mux.HandleFunc("POST "+PathBreakglassRequests+"/{id}/activate", h.handleBreakglassRequestActivate)
 	h.mux.HandleFunc("POST "+PathApprove+"{id}", h.handleApproveBreakglassOrExecution)
 	h.mux.HandleFunc("POST "+PathReject+"{id}", h.handleRejectBreakglassOrExecution)
 }
@@ -187,201 +181,6 @@ func setAccessMetricsCluster(w http.ResponseWriter, targetCluster string) {
 func (rw *responseWriter) WriteHeader(code int) {
 	rw.statusCode = code
 	rw.ResponseWriter.WriteHeader(code)
-}
-
-// --- Route handlers (extract path params from request) ---
-
-func (h *Handler) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
-	action := r.PathValue("action")
-	h.handleCreate(w, r, action)
-}
-
-func (h *Handler) handleGetExecutionRoute(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	h.handleGetExecution(w, r, id)
-}
-
-func (h *Handler) handleOutputRoute(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	h.handleDownloadOutput(w, r, id, "output")
-	rw, ok := w.(*responseWriter)
-	statusCode := http.StatusOK
-	if ok {
-		statusCode = rw.statusCode
-	}
-	h.recordAudit(r, statusCode, AuditActionRunOutput, id)
-}
-
-func (h *Handler) handleLogsRoute(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	h.handleDownloadOutput(w, r, id, "logs")
-	rw, ok := w.(*responseWriter)
-	statusCode := http.StatusOK
-	if ok {
-		statusCode = rw.statusCode
-	}
-	h.recordAudit(r, statusCode, AuditActionRunLogs, id)
-}
-
-func (h *Handler) handleDescribeActionRoute(w http.ResponseWriter, r *http.Request) {
-	action := r.PathValue("action")
-	h.handleDescribeAction(w, r, action)
-}
-
-// --- Business logic handlers ---
-
-func (h *Handler) handleGetExecution(w http.ResponseWriter, r *http.Request, id string) {
-	ctx := r.Context()
-	exec, err := h.executionStore.Get(ctx, id)
-	if err != nil {
-		h.logger.Error("failed to get execution", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to get execution")
-		return
-	}
-	if exec == nil {
-		writeError(w, http.StatusNotFound, "not_found", "execution not found")
-		return
-	}
-
-	h.recordAudit(r, http.StatusOK, AuditActionRunGet, id)
-
-	type enrichedExecution struct {
-		*store.Execution
-		DurationMs *int64          `json:"duration_ms"`
-		Output     json.RawMessage `json:"output,omitempty"`
-		Logs       string          `json:"logs,omitempty"`
-	}
-	resp := enrichedExecution{Execution: exec}
-
-	if exec.Status.IsTerminal() {
-		d := exec.DurationMs
-		resp.DurationMs = &d
-	}
-
-	include := r.URL.Query().Get("include")
-	if include != "" && exec.Status.IsTerminal() {
-		includes := parseIncludes(include)
-		if includes["output"] {
-			const maxInlineBytes = 10 << 20 // 10 MB
-			if exec.OutputFormat == "tar.gz" || (exec.OutputBytes > 0 && exec.OutputBytes > maxInlineBytes) {
-				hint := json.RawMessage(`"use 'zoa download' for large or binary artifacts"`)
-				resp.Output = hint
-			} else {
-				data, _ := h.fetchArtifact(ctx, id, "output")
-				if len(data) > 0 && json.Valid(data) {
-					resp.Output = json.RawMessage(data)
-				} else if len(data) > 0 {
-					quoted, _ := json.Marshal(string(data))
-					resp.Output = json.RawMessage(quoted)
-				}
-			}
-		}
-		if includes["logs"] {
-			data, _ := h.fetchArtifact(ctx, id, "logs")
-			resp.Logs = string(data)
-		}
-	}
-
-	writeJSON(w, http.StatusOK, resp)
-}
-
-func (h *Handler) handleListExecutions(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	filter := &store.ListFilter{}
-
-	if v := q.Get("target"); v != "" {
-		filter.Target = &v
-	}
-	if v := q.Get("status"); v != "" {
-		s := store.Status(v)
-		filter.Status = &s
-	}
-	if v := q.Get("execution_mode"); v != "" {
-		filter.ExecutionMode = &v
-	}
-	if v := q.Get("action"); v != "" {
-		filter.Action = &v
-	}
-	if v := q.Get("type"); v != "" {
-		filter.Type = &v
-	}
-	if v := q.Get("scope"); v != "" {
-		filter.Scope = &v
-	}
-	if v := q.Get("operator"); v != "" {
-		filter.Operator = &v
-	}
-	if q.Get("dry_run") == "true" {
-		dryRun := true
-		filter.DryRun = &dryRun
-	}
-	if q.Get("force") == "true" {
-		force := true
-		filter.Force = &force
-	}
-	if v := q.Get("since"); v != "" {
-		if t, err := parseTimeValue(v); err == nil {
-			filter.Since = &t
-		}
-	}
-	if v := q.Get("until"); v != "" {
-		if t, err := parseUntilTimeValue(v); err == nil {
-			filter.Before = &t
-		}
-	}
-
-	limit := 50
-	if v := q.Get("limit"); v != "" {
-		if n, err := fmt.Sscanf(v, "%d", &limit); n == 1 && err == nil {
-			if limit > 100 {
-				limit = 100
-			}
-		}
-	}
-	filter.Limit = limit
-
-	executions, err := h.executionStore.ListAll(r.Context(), limit, filter)
-	if err != nil {
-		h.logger.Error("failed to list executions", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list executions")
-		return
-	}
-
-	h.recordAudit(r, http.StatusOK, AuditActionRunsList, "")
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"items": executions, "count": len(executions), "next_token": nil})
-}
-
-func (h *Handler) handleDescribeAction(w http.ResponseWriter, _ *http.Request, actionName string) {
-	action, ok := actions.Get(actionName)
-	if !ok {
-		writeError(w, http.StatusNotFound, "not_found", "action not found")
-		return
-	}
-	writeJSON(w, http.StatusOK, action.Metadata())
-}
-
-func (h *Handler) handleListActions(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	scopeFilter := strings.TrimSpace(q.Get("scope"))
-	typeFilter := strings.TrimSpace(q.Get("type"))
-	if typeFilter == breakglass.TypeElevated {
-		writeError(w, http.StatusBadRequest, "invalid_query", "elevated is not a trusted-action type")
-		return
-	}
-	allActions := actions.List()
-	metas := make([]interface{}, 0, len(allActions))
-	for _, a := range allActions {
-		meta := a.Metadata()
-		if !catalog.MatchCredentialScope(meta.Scope, scopeFilter) {
-			continue
-		}
-		if !catalog.MatchPrivilegeType(meta.Type, typeFilter) {
-			continue
-		}
-		metas = append(metas, meta)
-	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"items": metas, "count": len(metas)})
 }
 
 func (h *Handler) handleAudit(w http.ResponseWriter, r *http.Request) {
@@ -439,40 +238,6 @@ func (h *Handler) handleAudit(w http.ResponseWriter, r *http.Request) {
 	h.recordAudit(r, http.StatusOK, AuditActionQuery, "")
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{"items": entries, "count": len(entries)})
-}
-
-func (h *Handler) fetchArtifact(ctx context.Context, id, artifact string) ([]byte, error) {
-	if h.s3Client == nil {
-		return nil, fmt.Errorf("s3 client not configured")
-	}
-
-	var key string
-	switch artifact {
-	case "output":
-		key = fmt.Sprintf("executions/%s/output.json", id)
-	case "logs":
-		key = fmt.Sprintf("executions/%s/execution.log", id)
-	default:
-		return nil, fmt.Errorf("unknown artifact: %s", artifact)
-	}
-
-	out, err := h.s3Client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(h.cfg.ArtifactBucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		return nil, err
-	}
-	defer out.Body.Close()
-	return io.ReadAll(out.Body)
-}
-
-func parseIncludes(include string) map[string]bool {
-	result := make(map[string]bool)
-	for _, part := range strings.Split(include, ",") {
-		result[strings.TrimSpace(part)] = true
-	}
-	return result
 }
 
 func writeJSON(w http.ResponseWriter, status int, body interface{}) {

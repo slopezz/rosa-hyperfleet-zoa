@@ -32,7 +32,7 @@ setup() {
   ' bash "${BANNER}"
 
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"zoa run <action> ..."* ]]
+  [[ "${output}" == *"zoa action run <action> ..."* ]]
   [[ "${output}" != *"--reason"* ]]
 }
 

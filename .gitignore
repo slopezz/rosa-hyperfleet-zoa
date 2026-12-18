@@ -42,7 +42,7 @@ tmp/
 .cache/
 test-results/
 
-# ZOA CLI downloaded artifacts (auto-named by zoa download / zoa run --wait)
+# ZOA CLI downloaded artifacts (auto-named by zoa action download / zoa action run --wait)
 zoa-*-output.*
 zoa-*-output/
 zoa-*-logs.*

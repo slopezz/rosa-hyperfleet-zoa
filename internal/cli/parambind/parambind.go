@@ -1,4 +1,4 @@
-// Package parambind maps TA parameters to zoa run CLI flags and documents global run/request flags.
+// Package parambind maps TA parameters to zoa action run CLI flags and documents global run/request flags.
 package parambind
 
 import (
@@ -10,7 +10,7 @@ import (
 	pkgreason "github.com/openshift-online/rosa-seaplane-zoa/pkg/reason"
 )
 
-// RunModifier documents a global zoa run flag (not a TA parameter).
+// RunModifier documents a global zoa action run flag (not a TA parameter).
 type RunModifier struct {
 	Flags       string `json:"flags"`
 	Description string `json:"description"`
@@ -48,7 +48,7 @@ type ProfileDescribeView struct {
 	CLI                    ProfileRequestCLI `json:"cli"`
 }
 
-// runFlagDocs is the single source of truth for zoa run global flags (cobra help + describe).
+// runFlagDocs is the single source of truth for zoa action run global flags (cobra help + describe).
 type runFlagDoc struct {
 	name        string // cobra flag name
 	display     string // shown in describe RUN section
@@ -97,7 +97,7 @@ func RequestFlagHelp(flagName string) string {
 	return ""
 }
 
-// RunModifiers lists flags that apply to every zoa run invocation.
+// RunModifiers lists flags that apply to every zoa action run invocation.
 func RunModifiers() []RunModifier {
 	out := make([]RunModifier, 0, len(runFlagDocs))
 	for _, d := range runFlagDocs {

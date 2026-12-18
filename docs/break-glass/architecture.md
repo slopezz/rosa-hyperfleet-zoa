@@ -1,6 +1,6 @@
 # Break-glass — Architecture
 
-**Break-glass** grants **time-boxed**, profile-scoped credentials so an operator can run stock **`kubectl`** / **`aws`** when no [Trusted Action](../trusted-actions/README.md) covers the work. Same **API Lambda** and [identity bridge](../platform/identity-bridge.md) as `zoa run`; different outcome — interactive CLIs with local kubeconfig / AWS cred files.
+**Break-glass** grants **time-boxed**, profile-scoped credentials so an operator can run stock **`kubectl`** / **`aws`** when no [Trusted Action](../trusted-actions/README.md) covers the work. Same **API Lambda** and [identity bridge](../platform/identity-bridge.md) as `zoa action run`; different outcome — interactive CLIs with local kubeconfig / AWS cred files.
 
 ## Planes
 

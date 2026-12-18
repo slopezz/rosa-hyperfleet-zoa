@@ -18,7 +18,7 @@ const (
 	defaultBoundaryExecTimeout = "10m"
 	// BoundaryHarnessOKMarker is the default success line for generic boundary exec scripts.
 	BoundaryHarnessOKMarker = "__ZOA_E2E_BOUNDARY_OK__"
-	// BoundaryExecJSONMarkerPrefix prefixes harness lines for zoa run execution JSON in transcripts.
+	// BoundaryExecJSONMarkerPrefix prefixes harness lines for zoa action run execution JSON in transcripts.
 	BoundaryExecJSONMarkerPrefix = "__ZOA_E2E_EXEC_JSON__:"
 )
 

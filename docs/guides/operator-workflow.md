@@ -107,7 +107,7 @@ sequenceDiagram
   ECS->>CW: PTY transcript per exec session id
 
   Note over ECS,EKS: API plane TA or break-glass
-  ECS->>API: zoa run or breakglass SigV4 task role ARN
+  ECS->>API: zoa action run or breakglass SigV4 task role ARN
   API->>DDB: GetByTaskID task id GSI
   DDB-->>API: operator sessionId
   API->>EKS: TA impersonation or break-glass RBAC STS
@@ -121,7 +121,7 @@ sequenceDiagram
 | `zoa targets`, `session *`            | Invoker + SigV4   | Invoker session name → `operator`                                          |
 | `session join`                        | Invoker           | Must match session `operator`                                              |
 | ECS Exec                              | Vended exec creds | Same human; one task ARN                                                   |
-| `zoa run`                             | ECS **task role** | [Identity bridge](../platform/identity-bridge.md) (`task_id` → `operator`) |
+| `zoa action run`                      | ECS **task role** | [Identity bridge](../platform/identity-bridge.md) (`task_id` → `operator`) |
 | `zoa breakglass request` / `activate` | ECS **task role** | Same bridge → `operator` on grant rows + audit (`req_session_id`, …)       |
 
 #### ECS Exec script (automation)
@@ -146,11 +146,11 @@ After exec-script ends, the boundary **ECS task keeps running** until **`zoa ses
 ```bash
 # CI / automation (single command)
 zoa session start us-east-1 regional --reason ROSAENG-1234 \
-  --exec-script 'set -euo pipefail; zoa run get_resource --resource nodes --reason ROSAENG-1234 -o json | jq -e ".status == \"succeeded\""'
+  --exec-script 'set -euo pipefail; zoa action run get_resource --resource nodes --reason ROSAENG-1234 -o json | jq -e ".status == \"succeeded\""'
 
 # Provision metadata only, run script on a later step
 SESSION_ID=$(zoa session start us-east-1 mc01 --reason ROSAENG-1234 --no-connect -o json | jq -r .session_id)
-zoa session join "$SESSION_ID" --exec-script 'zoa actions | head -1'
+zoa session join "$SESSION_ID" --exec-script 'zoa action catalog | head -1'
 ```
 
 Requires **`session-manager-plugin`** on the laptop PATH (same as interactive join).
@@ -162,18 +162,18 @@ On first interactive login:
 - **MOTD** (plain-text **message of the day** — Unicode ZOA banner, `Hello, <operator>`, session/deployment/target, pointers to docs). Implemented in `zoa-boundary-banner.sh`, shown once per Exec login via `15-zoa-motd.bashrc`.
 - **Two-line prompt**: `sessionId:<deployment>/<uuid>` and `<operator>@zoa:<deployment>/<target>`.
 - **`~/.claude/ZOA_SESSION.md`** — session facts written at task start.
-- **`~/.claude/ZOA_ACTIONS.md`** — offline TA catalog (`zoa actions --offline`, filtered by RC vs MC).
+- **`~/.claude/ZOA_ACTIONS.md`** — offline TA catalog (`zoa action catalog --offline`, filtered by RC vs MC).
 - **`~/.claude/CLAUDE.md`** — Seaplane architecture, boundary rules, TA workflow, observability pointers, namespace conventions.
 
 **Session limits (MOTD):** hard termination time (from session `deadline` in DynamoDB) and inactivity termination (no Exec terminal activity for the configured window — whichever comes first). **`exit`** only disconnects Exec; the task keeps running until **`zoa session terminate`**, Worker reaper (deadline, idle), or hard termination. Rows stuck in **`creating`** before you join are cleaned by the **stale creating** reaper (see [session reaper](../boundary/session-reaper.md)).
 
-**Session reason:** after MOTD, login may prompt for a default reason (Enter to skip). **`reason TICKET`** (or the prompt) sets **`export ZOA_REASON`** and updates **`~/.claude/ZOA_SESSION.md`** for Claude. On rejoin, the shell reloads **`ZOA_REASON`** from that file. **`zoa run`** uses **`--reason`** if set, else **`ZOA_REASON`**, else CLI error (API also rejects missing `reason`). Valid values: Jira issue `ROSAENG-1234` or PagerDuty incident `#123456`.
+**Session reason:** after MOTD, login may prompt for a default reason (Enter to skip). **`reason TICKET`** (or the prompt) sets **`export ZOA_REASON`** and updates **`~/.claude/ZOA_SESSION.md`** for Claude. On rejoin, the shell reloads **`ZOA_REASON`** from that file. **`zoa action run`** uses **`--reason`** if set, else **`ZOA_REASON`**, else CLI error (API also rejects missing `reason`). Valid values: Jira issue `ROSAENG-1234` or PagerDuty incident `#123456`.
 
 **Work:**
 
-- **`zoa run …`** — Trusted Actions (audited in DynamoDB). Output appears in the **same PTY** (Exec logs).
+- **`zoa action run …`** — Trusted Actions (audited in DynamoDB). Output appears in the **same PTY** (Exec logs).
 - **`zoa breakglass …`** — last-resort grants on the same **API** URL; human **`operator`** on each request comes from the **identity bridge**, not the shell env (see below).
-- **Claude Code** — optional; uses the same shell context. Prefer driving changes through **`zoa run`**; Claude output and approvals appear in the PTY transcript. Plain **`claude`** starts a new conversation; **`claude --resume`** (no args) opens a session list to continue a prior chat in the same ECS task (**`claude --continue`** for the latest). Details: [boundary container image — Claude Code](../boundary/container-image.md#claude-code-in-a-boundary-task) and **`~/.claude/CLAUDE.md`** in the image.
+- **Claude Code** — optional; uses the same shell context. Prefer driving changes through **`zoa action run`**; Claude output and approvals appear in the PTY transcript. Plain **`claude`** starts a new conversation; **`claude --resume`** (no args) opens a session list to continue a prior chat in the same ECS task (**`claude --continue`** for the latest). Details: [boundary container image — Claude Code](../boundary/container-image.md#claude-code-in-a-boundary-task) and **`~/.claude/CLAUDE.md`** in the image.
 
 ### 6. Leave the shell vs end the session
 
@@ -200,11 +200,11 @@ Inside a boundary container the situation is different: many tasks share the **s
 
 ### Three credential layers (do not mix them)
 
-| Layer            | Where           | AWS credentials                                                            | What it proves                                                                                      |
-| ---------------- | --------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| **1. Access**    | Laptop          | Central hub → **invoker** role                                             | You may call **session/target** APIs on the Access Function URL                                     |
-| **2. ECS Exec**  | Laptop → shell  | **Vended** short-lived creds (exec-scoped role + tight **session policy**) | You may open **SSM/ECS Exec only on this one task**                                                 |
-| **3. API plane** | Inside boundary | **ECS task role** (shared role per task definition)                        | You may call **`zoa run`**, **break-glass**, and related routes on the per-VPC **API** Function URL |
+| Layer            | Where           | AWS credentials                                                            | What it proves                                                                                             |
+| ---------------- | --------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **1. Access**    | Laptop          | Central hub → **invoker** role                                             | You may call **session/target** APIs on the Access Function URL                                            |
+| **2. ECS Exec**  | Laptop → shell  | **Vended** short-lived creds (exec-scoped role + tight **session policy**) | You may open **SSM/ECS Exec only on this one task**                                                        |
+| **3. API plane** | Inside boundary | **ECS task role** (shared role per task definition)                        | You may call **`zoa action run`**, **break-glass**, and related routes on the per-VPC **API** Function URL |
 
 ```mermaid
 flowchart TB
@@ -241,7 +241,7 @@ Knowing a task id is **not** enough; you need a successful **join** as the sessi
 
 ### Inside the boundary: API plane and the identity bridge
 
-Boundary tasks share one **ECS task role** per target. Every **`zoa`** call on **`ZOA_API_URL`** — **`zoa run`**, **`zoa breakglass request` / `activate`**, audit query, etc. — is signed with that role. SigV4 exposes the **ECS task id** as the STS session name, not your username. The API resolves the human **`operator`** (and ZOA **`session_id`**) via DynamoDB (**task id → session row → `operator`**). That same resolution stamps **TA executions**, **audit**, and **break-glass grant** rows. Shell env vars (`ZOA_OPERATOR`, etc.) are **UX only**; they are not audit truth.
+Boundary tasks share one **ECS task role** per target. Every **`zoa`** call on **`ZOA_API_URL`** — **`zoa action run`**, **`zoa breakglass request` / `activate`**, audit query, etc. — is signed with that role. SigV4 exposes the **ECS task id** as the STS session name, not your username. The API resolves the human **`operator`** (and ZOA **`session_id`**) via DynamoDB (**task id → session row → `operator`**). That same resolution stamps **TA executions**, **audit**, and **break-glass grant** rows. Shell env vars (`ZOA_OPERATOR`, etc.) are **UX only**; they are not audit truth.
 
 | Where you run `zoa` | Function URL | Credentials | How **operator** is determined                     |
 | ------------------- | ------------ | ----------- | -------------------------------------------------- |
@@ -294,30 +294,30 @@ On **ECS Exec login**, a plain-text **MOTD** prints once (Unicode **ZOA** banner
 - Line 1: `sessionId:<deployment>/<uuid>` — copy this for `zoa session terminate`.
 - Line 2: `<operator>@zoa:<deployment>/<target>` — who and where.
 
-Session facts and **`ZOA_ACTIONS.md`** (rendered at task start via `zoa actions --offline -o markdown`, filtered by **`ZOA_TARGET_TYPE` / TYPE in `zoa targets`**) live under `/home/sre/.claude/` with **`CLAUDE.md`**. The embedded offline catalog is a hint; the **live API** is authoritative when connected (`zoa actions`, `zoa describe` without `--offline`).
+Session facts and **`ZOA_ACTIONS.md`** (rendered at task start via `zoa action catalog --offline -o markdown`, filtered by **`ZOA_TARGET_TYPE` / TYPE in `zoa targets`**) live under `/home/sre/.claude/` with **`CLAUDE.md`**. The embedded offline catalog is a hint; the **live API** is authoritative when connected (`zoa action catalog`, `zoa action describe` without `--offline`).
 
 ## Work inside the boundary
 
 ```bash
-zoa actions
-zoa describe get_resource
-zoa run get_resource --resource pods -n openshift-ingress --reason ROSAENG-1234
+zoa action catalog
+zoa action describe get_resource
+zoa action run get_resource --resource pods -n openshift-ingress --reason ROSAENG-1234
 ```
 
-**`--reason` is required** on every `zoa run` (Jira issue or PagerDuty incident, e.g. `ROSAENG-1234`, `#123456`).
+**`--reason` is required** on every `zoa action run` (Jira issue or PagerDuty incident, e.g. `ROSAENG-1234`, `#123456`).
 
 Read [Trusted Actions guide](../trusted-actions/authoring.md) for authoring; [CLAUDE.md](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/boundary/home-sre/.claude/CLAUDE.md) in the image explains Claude + TA rules.
 
-**Break-glass (last resort):** prefer **`zoa run`**. When no TA fits the operation, use break-glass once, then add a TA so the next incident does not need raw access. **`request`** / **`activate`** attribute **`operator`** through the same [identity bridge](../platform/identity-bridge.md) as **`zoa run`**.
+**Break-glass (last resort):** prefer **`zoa action run`**. When no TA fits the operation, use break-glass once, then add a TA so the next incident does not need raw access. **`request`** / **`activate`** attribute **`operator`** through the same [identity bridge](../platform/identity-bridge.md) as **`zoa action run`**.
 
 ```bash
 # 1) Check the registered Trusted Actions first
-zoa actions
-zoa describe get_resource
-zoa describe delete_pod
+zoa action catalog
+zoa action describe get_resource
+zoa action describe delete_pod
 
 # 2) Break-glass only when no TA in the catalog covers the operation
-zoa breakglass profiles --scope kube
+zoa breakglass catalog --scope kube
 zoa breakglass describe kube_write
 zoa breakglass request kube_write --reason ROSAENG-1234
 zoa breakglass get <request-id> --wait
@@ -342,6 +342,7 @@ See [#6 above](#6-leave-the-shell-vs-end-the-session). From the **laptop**:
 
 ```bash
 zoa session list <deployment>      # your sessions (last 24h default)
+zoa session get <deployment>/<session-id>
 zoa session history <deployment>   # all operators (audit)
 zoa session terminate <deployment>/<session-id>
 ```
@@ -354,11 +355,11 @@ Reaper rules (deadline, stale `creating`, idle): [Session reaper](../boundary/se
 
 ## Troubleshooting
 
-| Symptom                       | Check                                                                                                                                                                                                             |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deployments` empty           | Central credentials; SSM path `/zoa/deployments/`                                                                                                                                                                 |
-| `session start` fails         | Invoker role trust; target exists in `zoa targets`                                                                                                                                                                |
-| Exec handshake fails          | `session-manager-plugin`; KMS/exec-scoped role (see [session logging](../boundary/session-logging.md))                                                                                                            |
-| `zoa run` fails               | `ZOA_API_URL` in container; task role on API Function URL resource policy                                                                                                                                         |
-| Claude / Bedrock errors       | Bedrock model enabled in account; see rosa-seaplane `terraform/modules/bedrock` and ZOA boundary Bedrock IAM in `terraform/modules/zoa-lambda`                                                                    |
-| Session transcript in Grafana | [Exec log stream](../boundary/session-logging.md#viewing-session-logs-in-grafana-explorer) — `exec_session_ids[]` → `@logStream = "ecs-execute-command-…"`; one stream per join; use **`zoa runs`** for TA detail |
+| Symptom                       | Check                                                                                                                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployments` empty           | Central credentials; SSM path `/zoa/deployments/`                                                                                                                                                                           |
+| `session start` fails         | Invoker role trust; target exists in `zoa targets`                                                                                                                                                                          |
+| Exec handshake fails          | `session-manager-plugin`; KMS/exec-scoped role (see [session logging](../boundary/session-logging.md))                                                                                                                      |
+| `zoa action run` fails        | `ZOA_API_URL` in container; task role on API Function URL resource policy                                                                                                                                                   |
+| Claude / Bedrock errors       | Bedrock model enabled in account; see rosa-seaplane `terraform/modules/bedrock` and ZOA boundary Bedrock IAM in `terraform/modules/zoa-lambda`                                                                              |
+| Session transcript in Grafana | [Exec log stream](../boundary/session-logging.md#viewing-session-logs-in-grafana-explorer) — `exec_session_ids[]` → `@logStream = "ecs-execute-command-…"`; one stream per join; use **`zoa action history`** for TA detail |

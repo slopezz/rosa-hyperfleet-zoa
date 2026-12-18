@@ -3,10 +3,12 @@ package api
 // API version prefix for all ZOA HTTP resources (TA plane and Access plane).
 const V0Prefix = "/api/v0"
 
-// Trusted Action routes (HANDLER_MODE=api).
+// Trusted Action routes (HANDLER_MODE=api). Prefer PathAction* names in handlers; URLs unchanged.
 const (
 	PathTrustedActions     = V0Prefix + "/trusted-actions"
+	PathActionCatalog      = PathTrustedActions // GET list + GET /{action} describe
 	PathTrustedActionsRuns = V0Prefix + "/trusted-actions/runs"
+	PathActionRuns         = PathTrustedActionsRuns
 )
 
 // Platform routes (HANDLER_MODE=api) — cross-cutting; not under /trusted-actions.
@@ -14,10 +16,11 @@ const (
 	PathAudit = V0Prefix + "/audit"
 )
 
-// Break-glass routes (HANDLER_MODE=api).
+// Break-glass routes (HANDLER_MODE=api). HTTP catalog path is still /profiles (CLI: breakglass catalog).
 const (
 	PathBreakglass         = V0Prefix + "/breakglass"
-	PathBreakglassProfiles = PathBreakglass + "/profiles"
+	PathBreakglassCatalog  = PathBreakglass + "/profiles"
+	PathBreakglassProfiles = PathBreakglassCatalog // same URL; prefer PathBreakglassCatalog in code
 	PathBreakglassRequests = PathBreakglass + "/requests"
 )
 
@@ -25,6 +28,7 @@ const (
 const (
 	PathTargets            = V0Prefix + "/targets"
 	PathSessions           = V0Prefix + "/sessions"
+	PathSessionsByID       = PathSessions + "/{id}"
 	PathSessionsStart      = V0Prefix + "/sessions/start"
 	PathSessionsTerminate  = V0Prefix + "/sessions/terminate/"
 	PathSessionsJoin       = V0Prefix + "/sessions/join/"

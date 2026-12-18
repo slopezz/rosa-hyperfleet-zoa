@@ -114,8 +114,8 @@ No break-glass or session logic on this route.
 
 | Operator action                       | Lambda                         | Worker route                                                                    |
 | ------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------- |
-| `zoa run` sync                        | API (`ExecuteSync` in-request) | — (`pollAsyncJobs` / GC only on reconciler)                                     |
-| `zoa run` async                       | API (`DispatchAsync` → Job)    | `reconciler` **`pollAsyncJobs`** (not `execute` today)                          |
+| `zoa action run` sync                 | API (`ExecuteSync` in-request) | — (`pollAsyncJobs` / GC only on reconciler)                                     |
+| `zoa action run` async                | API (`DispatchAsync` → Job)    | `reconciler` **`pollAsyncJobs`** (not `execute` today)                          |
 | TA peer approve → run (planned)       | Access/API                     | `reconciler` **`dispatchApproved`** → self-invoke **`execute`** (sync or async) |
 | `zoa breakglass request` / `activate` | API                            | — (worker reconciles `expired` + cleans RBAC later)                             |
 | `zoa session start`                   | Access                         | `reaper` enforces end of session                                                |

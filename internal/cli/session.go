@@ -38,6 +38,7 @@ func newSessionCommand(opts *GlobalOptions) *cobra.Command {
 		newSessionStartCommand(opts),
 		newSessionTerminateCommand(opts),
 		newSessionJoinCommand(opts),
+		newSessionGetCommand(opts),
 		newSessionListCommand(opts),
 		newSessionHistoryCommand(opts),
 	)

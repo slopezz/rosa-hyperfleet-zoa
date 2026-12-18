@@ -1,12 +1,12 @@
 # Trusted Actions — Architecture
 
-**Trusted Actions** are the steady-state operator model: audited, reason-tagged operations invoked with **`zoa run`** from inside a boundary session. Each action is a registered Go type in `pkg/actions/` with declarative metadata (scope, type, RBAC, parameters, timeouts).
+**Trusted Actions** are the steady-state operator model: audited, reason-tagged operations invoked with **`zoa action run`** from inside a boundary session. Each action is a registered Go type in `pkg/actions/` with declarative metadata (scope, type, RBAC, parameters, timeouts).
 
 ## Planes
 
 | Plane          | Role                                                           |
 | -------------- | -------------------------------------------------------------- |
-| **Boundary**   | Operator runs `zoa run` with ECS task role → API Lambda        |
+| **Boundary**   | Operator runs `zoa action run` with ECS task role → API Lambda |
 | **API Lambda** | Validates, records execution + audit, drives `pkg/executor`    |
 | **Worker**     | Async Job polling, reconciler, GC, approval dispatch (planned) |
 | **EKS / AWS**  | Scoped credentials per execution (`zoa-exec-<id>`)             |
@@ -15,17 +15,17 @@ End-to-end operator path: [Operator workflow](../guides/operator-workflow.md). S
 
 ## Execution classes
 
-| Class       | When                            | Output                                  |
-| ----------- | ------------------------------- | --------------------------------------- |
-| **Sync**    | Default for most read/write TAs | Inline HTTP response (+ S3 best-effort) |
-| **Async**   | Long work via `zoa-runner` Job  | `zoa get` / `zoa download`              |
-| **Dry-run** | Linked read TA via `--dry-run`  | Preview without mutate                  |
+| Class       | When                            | Output                                   |
+| ----------- | ------------------------------- | ---------------------------------------- |
+| **Sync**    | Default for most read/write TAs | Inline HTTP response (+ S3 best-effort)  |
+| **Async**   | Long work via `zoa-runner` Job  | `zoa action get` / `zoa action download` |
+| **Dry-run** | Linked read TA via `--dry-run`  | Preview without mutate                   |
 
 Technical flows and Kubernetes objects: [execution.md](execution.md).
 
 ## Registry and safety
 
-- **Catalog** — compile-time registry; boundary offline markdown from `zoa actions --offline`
+- **Catalog** — compile-time registry; boundary offline markdown from `zoa action catalog --offline`
 - **Conformance** — `pkg/actions/conformance_test.go` gates metadata, RBAC, timeouts
 - **Cooldown / concurrency** — per target; `--force` bypass (audited)
 - **HCP protection** — e.g. `get_secret` blocks `cluster-*` namespaces

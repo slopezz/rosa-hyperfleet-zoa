@@ -25,11 +25,11 @@ func newBreakglassRequestCommand(global *GlobalOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "request <profile>",
 		Short: "Create a break-glass request",
-		Long: `Create a break-glass request. Default (human): stderr ack + hints; -o json prints the request object on stdout (like zoa run).
+		Long: `Create a break-glass request. Default (human): stderr ack + hints; -o json prints the request object on stdout (like zoa action run).
 
 A reason is required (Jira issue or PagerDuty incident): use --reason or ZOA_REASON in the boundary task.
 
-With --wait: stderr ack, poll with progress until active/denied/expired, then stdout metadata (like zoa get).
+With --wait: stderr ack, poll with progress until active/denied/expired, then stdout metadata (like zoa action get).
 --wait does not activate credentials — run zoa breakglass activate <id> yourself after approval.`,
 		Example: `  zoa breakglass request kube_read --reason ROSAENG-1234
 
@@ -38,7 +38,7 @@ With --wait: stderr ack, poll with progress until active/denied/expired, then st
   zoa breakglass request aws_write --reason '#123456' -o json`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				return fmt.Errorf("missing profile name\n\n  Usage: zoa breakglass request <profile> --reason <ticket>\n  Run 'zoa breakglass profiles' to see available profiles")
+				return fmt.Errorf("missing profile name\n\n  Usage: zoa breakglass request <profile> --reason <ticket>\n  Run 'zoa breakglass catalog' to see available profiles")
 			}
 			if len(args) > 1 {
 				return fmt.Errorf("unexpected argument %q — pass flags after the profile name\n\n  Example: zoa breakglass request %s --reason <ticket>",
@@ -48,7 +48,7 @@ With --wait: stderr ack, poll with progress until active/denied/expired, then st
 		},
 		ValidArgsFunction: func(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			if len(args) == 0 {
-				return completeProfileNames(toComplete), cobra.ShellCompDirectiveNoFileComp
+				return completeBreakglassCatalogNames(toComplete), cobra.ShellCompDirectiveNoFileComp
 			}
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},

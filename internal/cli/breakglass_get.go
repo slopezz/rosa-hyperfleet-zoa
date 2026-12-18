@@ -19,7 +19,7 @@ func newBreakglassGetCommand(global *GlobalOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <request-id>",
 		Short: "Get a break-glass request",
-		Long:  `Get request status (stdout metadata, like zoa get). With --wait, poll until lifecycle active, denied, or expired. Does not activate — use zoa breakglass activate after approval.`,
+		Long:  `Get request status (stdout metadata, like zoa action get). With --wait, poll until lifecycle active, denied, or expired. Does not activate — use zoa breakglass activate after approval.`,
 		Example: `  zoa breakglass get <request-id>
   zoa breakglass get <request-id> --wait
   zoa breakglass get <request-id> --wait --wait-timeout 10m`,

@@ -27,7 +27,7 @@ Image: **`zoa-boundary`** (`Containerfile.boundary`). Konflux component **`rosa-
 - **History is local to the ECS task** under `/home/sre/.claude/` (project transcripts, settings). It **persists while the boundary task runs** (same Exec reconnect or a new `claude` in the same shell). It is **not** synced to S3 or your laptop; when the task is reaped or terminated, that history is gone.
 - **Leaving Claude without `zoa session terminate`** only ends the Claude process — the **ZOA boundary session / ECS task keeps running** (by design). Run **`claude --resume`** again to pick the prior **Claude Code session** (not the same thing as the ZOA session id on your shell prompt).
 - **Bedrock mode** (`CLAUDE_CODE_USE_BEDROCK=1`): no Anthropic cloud account memory. Claude may still use **on-disk project history** for `--resume`; it will **not** automatically recall a previous chat if you run plain `claude` again.
-- **Durable context for agents**: bake guidance in `/home/sre/.claude/CLAUDE.md`, `ZOA_SESSION.md`, and `ZOA_ACTIONS.md` (refreshed at task start). For incident notes you need after teardown, copy to a ticket or use **`zoa run`** output / audit — not Claude chat alone.
+- **Durable context for agents**: bake guidance in `/home/sre/.claude/CLAUDE.md`, `ZOA_SESSION.md`, and `ZOA_ACTIONS.md` (refreshed at task start). For incident notes you need after teardown, copy to a ticket or use **`zoa action run`** output / audit — not Claude chat alone.
 
 ## Shell
 

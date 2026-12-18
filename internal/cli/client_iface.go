@@ -11,6 +11,9 @@ import (
 // APIClient defines the operations the CLI needs from the ZOA API.
 // Extracted as an interface to enable testing without real AWS credentials.
 type APIClient interface {
+	BaseURL() string
+	OperatorARN() string
+
 	Dispatch(ctx context.Context, action string, req *client.DispatchRequest) (*client.DispatchResponse, error)
 	GetExecution(ctx context.Context, id string, include string) (*client.Execution, error)
 	ListExecutions(ctx context.Context, query url.Values) (*client.ExecutionList, error)
@@ -28,6 +31,7 @@ type APIClient interface {
 	SessionJoin(ctx context.Context, sessionID string) (*client.SessionJoinResponse, error)
 	SessionExecAttached(ctx context.Context, sessionID, execSessionID string) error
 	ListSessions(ctx context.Context, query url.Values) (*client.SessionList, error)
+	GetSession(ctx context.Context, sessionID string) (*client.Session, error)
 
 	ListBreakglassProfiles(ctx context.Context, query url.Values) (*client.BreakglassProfileList, error)
 	GetBreakglassProfile(ctx context.Context, profileName string) (*client.ProfileMetadata, error)

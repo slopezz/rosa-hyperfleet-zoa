@@ -10,7 +10,7 @@ How to add or change **break-glass profile** definitions in Go (parallel to [Tru
 | Credential surface | `scope`         | `kube`, `aws`               |
 | Privilege          | `type`          | `read`, `write`, `elevated` |
 
-CLI: `zoa breakglass profiles`, `zoa breakglass request <profile> --reason <ticket>`. API: `GET /api/v0/breakglass/profiles`, POST body `{ "profile", "reason" }`.
+CLI: `zoa breakglass catalog`, `zoa breakglass request <profile> --reason <ticket>`. API: `GET /api/v0/breakglass/profiles`, POST body `{ "profile", "reason" }`.
 
 ## Overview
 
@@ -22,7 +22,7 @@ Each profile is a `Definition` in `pkg/breakglass/`: `ProfileMetadata` (includin
 
 **Operator-facing copy** lives in metadata `Capabilities` / `Restrictions` and must match the RBAC/IAM builders in the same PR — those strings are what `zoa breakglass describe` prints. Do not maintain a duplicate summary table in docs; use **describe** or read the profile’s `init()` block.
 
-**Effective RBAC / IAM:** `zoa breakglass describe <profile>` (live API) or offline `zoa breakglass profiles --offline` with `ZOA_TARGET_TYPE` / `--target-type` (same resolver as [Trusted Actions offline catalog](../reference/cli-reference.md#offline-catalog)).
+**Effective RBAC / IAM:** `zoa breakglass describe <profile>` (live API) or offline `zoa breakglass catalog --offline` with `ZOA_TARGET_TYPE` / `--target-type` (same resolver as [Trusted Actions offline catalog](../reference/cli-reference.md#offline-catalog)).
 
 ## Shipped profiles (where to look)
 
@@ -117,7 +117,7 @@ Extend `shippedApproval` in `conformance_test.go` when the workflow epic adds pe
 | ------------------------------------- | -------------------------------------------------------------- |
 | `pkg/breakglass`                      | Profile catalog (this guide)                                   |
 | `internal/cli/breakglassactivegrants` | Boundary `active` JSON; written on activate, read by shell PS1 |
-| `pkg/api/breakglass.go`               | HTTP API                                                       |
+| `pkg/api/breakglass_catalog.go`       | Catalog HTTP; `breakglass_request.go` for requests             |
 | `pkg/executor/breakglass_*`           | RBAC + STS on activate                                         |
 
 **Source of truth:** `pkg/breakglass/` and conformance tests — not historical design drafts.

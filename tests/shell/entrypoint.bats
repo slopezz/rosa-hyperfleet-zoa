@@ -106,7 +106,7 @@ setup() {
   [[ "${output}" == *"Inactivity termination"* ]]
 }
 
-@test "install_breakglass_profiles_catalog renders markdown via zoa breakglass profiles --offline" {
+@test "install_breakglass_profiles_catalog renders markdown via zoa breakglass catalog --offline" {
   if [[ ! -x "${ZOA_BIN}" ]]; then
     skip "build zoa first: make build"
   fi
@@ -129,7 +129,7 @@ setup() {
   [[ "${output}" == *"Target type"* ]]
 }
 
-@test "install_actions_catalog renders markdown via zoa actions --offline" {
+@test "install_actions_catalog renders markdown via zoa action catalog --offline" {
   if [[ ! -x "${ZOA_BIN}" ]]; then
     skip "build zoa first: make build"
   fi
@@ -212,7 +212,7 @@ setup() {
   [[ "${output}" == *"ZOA_SESSION.md"* ]]
   [[ "${output}" == *"ZOA_ACTIONS.md"* ]]
   [[ "${output}" == *"/home/sre/.claude/"* ]]
-  [[ "${output}" == *"zoa actions"* ]] || [[ "${output}" == *"zoa catalog --offline"* ]]
+  [[ "${output}" == *"zoa action catalog"* ]]
 }
 
 @test "main writes session md and catalog then stubs exec" {

@@ -126,8 +126,8 @@ func TestMyAction(t *testing.T) {
 
 ## Scope
 
-| Scope      | Client Available                            | Use Case             |
-| ---------- | ------------------------------------------- | -------------------- |
+| Scope  | Client Available                            | Use Case             |
+| ------ | ------------------------------------------- | -------------------- |
 | `kube` | `params.KubeClient`, `params.DynamicClient` | Kubernetes resources |
 | `aws`  | `params.AWSConfig`                          | AWS SDK calls        |
 
@@ -141,7 +141,7 @@ func TestMyAction(t *testing.T) {
 
 ## Discovering Actions
 
-Run `zoa actions` to see all registered TAs and `zoa describe <name>` for details. All TAs live as flat files in `pkg/actions/` — look at existing implementations as reference.
+Run `zoa action catalog` to see all registered TAs and `zoa action describe <name>` for details. All TAs live as flat files in `pkg/actions/` — look at existing implementations as reference.
 
 ## Testing Patterns
 

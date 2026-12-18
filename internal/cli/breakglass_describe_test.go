@@ -22,7 +22,7 @@ func TestDescribeBreakglassProfile_WhenProfileExists_ItShouldReturnNilError(t *t
 		},
 	}
 	global := newMockGlobalOpts(mock)
-	err := describeBreakglassProfile(context.Background(), global, &catalogOptions{}, "kube_read")
+	err := describeBreakglassCatalog(context.Background(), global, &catalogOptions{}, "kube_read")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

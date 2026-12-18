@@ -10,11 +10,13 @@ func newBreakglassCommand(global *GlobalOptions) *cobra.Command {
 		Short: "Break-glass emergency access (boundary)",
 		Long: `Request, list, and activate break-glass grants from inside the boundary (ZOA_API_URL).
 
+` + helpListVsHistory + `
+
 Laptop approvers use: zoa approve <deployment>/<request-id> [--comment ...]`,
 	}
 	cmd.AddCommand(
-		newBreakglassProfilesCommand(global),
-		newBreakglassDescribeProfileCommand(global),
+		newBreakglassCatalogCommand(global),
+		newBreakglassDescribeCommand(global),
 		newBreakglassRequestCommand(global),
 		newBreakglassListCommand(global),
 		newBreakglassHistoryCommand(global),

@@ -12,7 +12,7 @@ import (
 
 // OfflineNotice is printed to stderr when using --offline catalog/actions output.
 const OfflineNotice = "Offline catalog: embedded in this zoa CLI build (filtered by target type). " +
-	"The live API is the source of truth when connected — run `zoa actions` or `zoa describe` without --offline to verify."
+	"The live API is the source of truth when connected — run `zoa action catalog` without --offline to verify."
 
 // List returns API-shaped action metadata for the given target type (rc or mc).
 func List(targetType string) ([]client.Action, error) {
@@ -49,15 +49,15 @@ func Markdown(targetType string) (string, error) {
 	b.WriteString("# ZOA Trusted Actions catalog\n\n")
 	fmt.Fprintf(&b, "**Target type:** `%s` (TYPE column in `zoa targets`; offline catalog from this CLI build).\n\n", targetType)
 	writeEnvironmentContext(&b, targetType)
-	b.WriteString("Use `zoa describe <action>` when connected for the live API view, or `zoa run` with the flags below.\n\n")
+	b.WriteString("Use `zoa action describe <action>` when connected for the live API view, or `zoa action run` with the flags below.\n\n")
 	b.WriteString("## Quick rules\n\n")
-	b.WriteString("- Every `zoa run` **must** include `--reason TICKET`.\n")
+	b.WriteString("- Every `zoa action run` **must** include `--reason TICKET`.\n")
 	b.WriteString("- Parameters map to CLI flags where listed; otherwise `--param name=value`.\n")
 	b.WriteString("- **`kube`** TAs talk to **this session's EKS cluster** (RC or MC). **`aws`** TAs talk to **that cluster's AWS account/region**.\n")
 	b.WriteString("- Clusters are **EKS**, not in-cluster OpenShift control planes — discover namespaces with `get_resource --resource namespaces` before guessing.\n\n")
 
-	b.WriteString("## Global `zoa run` flags\n\n")
-	b.WriteString("These apply to every `zoa run` (same as `zoa describe <action>`).\n\n")
+	b.WriteString("## Global `zoa action run` flags\n\n")
+	b.WriteString("These apply to every `zoa action run` (same as `zoa action describe <action>`).\n\n")
 	for _, m := range parambind.RunModifiers() {
 		req := ""
 		if m.Required {
@@ -150,12 +150,12 @@ func writeEnvironmentContext(b *strings.Builder, targetType string) {
 	case actions.TargetTypeRC:
 		b.WriteString("This catalog is for a **Regional Cluster (RC)** boundary: one RC per region per deployment, running regional services (Platform API, seaplane-operator, GitOps, observability).\n\n")
 		b.WriteString("**Discovery example** (find where a component runs):\n\n")
-		b.WriteString("```bash\nzoa run get_resource --resource namespaces --reason TICKET\nzoa run get_resource --resource pods -n platform-api --reason TICKET\n```\n\n")
+		b.WriteString("```bash\nzoa action run get_resource --resource namespaces --reason TICKET\nzoa action run get_resource --resource pods -n platform-api --reason TICKET\n```\n\n")
 		b.WriteString("**Namespaces often relevant on RC (hints only):** `platform-api`, `seaplane`, `argocd`, `thanos`, `grafana`, `loki`, `monitoring`, `vector`, `cert-manager`.\n\n")
 	case actions.TargetTypeMC:
 		b.WriteString("This catalog is for a **Management Cluster (MC)** boundary: a region may have **multiple MCs**; this session is attached to **one** MC EKS cluster running HyperShift and hosted control planes.\n\n")
 		b.WriteString("**Discovery example:**\n\n")
-		b.WriteString("```bash\nzoa run get_resource --resource namespaces --reason TICKET\nzoa run get_resource --resource pods -n hypershift --reason TICKET\n```\n\n")
+		b.WriteString("```bash\nzoa action run get_resource --resource namespaces --reason TICKET\nzoa action run get_resource --resource pods -n hypershift --reason TICKET\n```\n\n")
 		b.WriteString("**Namespaces often relevant on MC (hints only):** `hypershift`, `hypershift-install`, `kube-applier`, `vector`, `external-secrets`, and customer HCP namespaces `cluster-*`. `get_secret` refuses HCP namespaces.\n\n")
 	default:
 		b.WriteString("Unknown target type.\n\n")

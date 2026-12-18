@@ -65,6 +65,16 @@ func (c *Client) WithTimeout(d time.Duration) *Client {
 	return &cc
 }
 
+// BaseURL returns the API Function URL (used for CLI capability probes).
+func (c *Client) BaseURL() string {
+	return c.baseURL
+}
+
+// OperatorARN returns the SigV4 caller identity ARN configured on this client.
+func (c *Client) OperatorARN() string {
+	return c.operator
+}
+
 // parseEndpoint extracts the AWS region and SigV4 service name from a URL.
 // Supported formats:
 //   - API Gateway:       <id>.execute-api.<region>.amazonaws.com  → service "execute-api"
@@ -278,6 +288,14 @@ func (c *Client) ListSessions(ctx context.Context, query url.Values) (*SessionLi
 	}
 	var resp SessionList
 	if err := c.doV0(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *Client) GetSession(ctx context.Context, sessionID string) (*Session, error) {
+	var resp Session
+	if err := c.doV0(ctx, http.MethodGet, "/sessions/"+url.PathEscape(sessionID), nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil

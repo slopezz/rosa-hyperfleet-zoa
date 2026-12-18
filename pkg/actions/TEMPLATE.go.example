@@ -22,7 +22,7 @@ type myAction struct{}
 // name, permissions, timeouts, approval requirements, dry-run behavior.
 func (a *myAction) Metadata() ActionMetadata {
 	return ActionMetadata{
-		// TODO: Unique action name (snake_case, matches CLI: `zoa run my_action`)
+		// TODO: Unique action name (snake_case, matches CLI: `zoa action run my_action`)
 		Name: "my_action",
 
 		// Credential scope: ScopeKube or ScopeAWS (same vocabulary as break-glass --scope).
@@ -33,7 +33,7 @@ func (a *myAction) Metadata() ActionMetadata {
 
 		ExecutionMode: ExecutionModeSync, // or ExecutionModeAsync
 
-		// Human-readable description (shown in `zoa describe my_action`)
+		// Human-readable description (shown in `zoa action describe my_action`)
 		Description: "Describe what this TA does in one sentence.",
 
 		// Approval: "none" (immediate), "1-peer", "2-peers", "2-seniors"
@@ -51,7 +51,7 @@ func (a *myAction) Metadata() ActionMetadata {
 		// Write-only: substitute read action used when dry_run=true
 		// DryRunAction: "get_resource",
 
-		// Parameters accepted by this TA. Shown in `zoa describe my_action`.
+		// Parameters accepted by this TA. Shown in `zoa action describe my_action`.
 		Parameters: []ParameterDef{
 			{Name: "namespace", Required: true, Description: "Target namespace"},
 			{Name: "name", Required: true, Description: "Resource name"},

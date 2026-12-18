@@ -17,10 +17,10 @@ TTL attribute: **`ttl`** (Unix epoch), set on write from **`DYNAMODB_TTL_DAYS`**
 
 ### Executions — GSIs
 
-| GSI                   | Keys                                                              | Used by                                          |
-| --------------------- | ----------------------------------------------------------------- | ------------------------------------------------ |
-| `target-status-index` | PK `targetCluster`, SK `targetStatusKey` (`{status}#{timestamp}`) | Reconciler, GC, concurrency limiter (per target) |
-| `date-bucket-index`   | PK `dateBucket` (`YYYY-MM-DD`), SK `createdAt`                    | `zoa runs` list, write cooldown (today’s bucket) |
+| GSI                   | Keys                                                              | Used by                                                                   |
+| --------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `target-status-index` | PK `targetCluster`, SK `targetStatusKey` (`{status}#{timestamp}`) | Reconciler, GC, concurrency limiter (per target)                          |
+| `date-bucket-index`   | PK `dateBucket` (`YYYY-MM-DD`), SK `createdAt`                    | `zoa action list` / `zoa action history`, write cooldown (today’s bucket) |
 
 ### Audit — GSIs
 
@@ -94,7 +94,7 @@ TTL attribute: **`ttl`** (Unix epoch), set on write from **`DYNAMODB_TTL_DAYS`**
 
 ### List query pattern
 
-`zoa runs`, `zoa audit`, `zoa session list/history`, and **`zoa breakglass list/history`** iterate **`date-bucket-index`** day-by-day from newest to oldest, with optional **FilterExpression** (target, operator, status, profile, etc.). CLI defaults **`--since 24h`** so queries stay bounded.
+`zoa action list`, `zoa action history`, `zoa audit`, `zoa session list/history`, and **`zoa breakglass list/history`** iterate **`date-bucket-index`** day-by-day from newest to oldest, with optional **FilterExpression** (target, operator, status, profile, etc.). CLI defaults **`--since 24h`** so queries stay bounded.
 
 ## S3 artifact bucket
 

@@ -10,6 +10,9 @@ import (
 )
 
 type mockClient struct {
+	baseURL     string
+	operatorARN string
+
 	dispatchFn             func(ctx context.Context, action string, req *client.DispatchRequest) (*client.DispatchResponse, error)
 	getExecutionFn         func(ctx context.Context, id string, include string) (*client.Execution, error)
 	listExecutionsFn       func(ctx context.Context, query url.Values) (*client.ExecutionList, error)
@@ -24,9 +27,24 @@ type mockClient struct {
 	sessionStopFn          func(ctx context.Context, sessionID string) error
 	sessionJoinFn          func(ctx context.Context, sessionID string) (*client.SessionJoinResponse, error)
 	listSessionsFn         func(ctx context.Context, query url.Values) (*client.SessionList, error)
+	getSessionFn           func(ctx context.Context, sessionID string) (*client.Session, error)
 	createBreakglassFn     func(ctx context.Context, scope, reason string) (*client.BreakglassRequest, error)
 	listBreakglassFn       func(ctx context.Context, params *client.BreakglassListParams) (*client.BreakglassRequestList, error)
 	getBreakglassProfileFn func(ctx context.Context, name string) (*client.ProfileMetadata, error)
+}
+
+func (m *mockClient) BaseURL() string {
+	if m.baseURL != "" {
+		return m.baseURL
+	}
+	return "https://mock.example/"
+}
+
+func (m *mockClient) OperatorARN() string {
+	if m.operatorARN != "" {
+		return m.operatorARN
+	}
+	return "arn:aws:sts::123456789012:assumed-role/sre-role/alice"
 }
 
 func (m *mockClient) Dispatch(ctx context.Context, action string, req *client.DispatchRequest) (*client.DispatchResponse, error) {
@@ -129,6 +147,13 @@ func (m *mockClient) ListSessions(ctx context.Context, query url.Values) (*clien
 		return m.listSessionsFn(ctx, query)
 	}
 	return nil, fmt.Errorf("ListSessions not mocked")
+}
+
+func (m *mockClient) GetSession(ctx context.Context, sessionID string) (*client.Session, error) {
+	if m.getSessionFn != nil {
+		return m.getSessionFn(ctx, sessionID)
+	}
+	return nil, fmt.Errorf("GetSession not mocked")
 }
 
 func (m *mockClient) ListBreakglassProfiles(context.Context, url.Values) (*client.BreakglassProfileList, error) {

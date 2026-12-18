@@ -35,19 +35,19 @@ Resolves Access URL and invoker role from Central SSM unless --access-url and
 By default, Access provisions the boundary task on start, then the CLI connects
 via ECS Exec (same as 'zoa session join'). Use --no-connect to provision the
 task and print session metadata without opening Exec (same idea as
-'zoa run --no-wait': dispatch, show id, do not attach).
+'zoa action run --no-wait': dispatch, show id, do not attach).
 
 ECS Exec uses scoped credentials returned by the Access API on join (not
 deployment-account admin roles).
 
 A reason is required (Jira issue or PagerDuty incident). It is stored
-on the session, Access audit, and the boundary task (ZOA_REASON) for zoa run.
+on the session, Access audit, and the boundary task (ZOA_REASON) for zoa action run.
 
 ` + helpSessionExecScriptAutomation + `
 On start, --exec-script provisions the task, joins, runs the script, and exits.`,
 		Example: `  zoa session start us-east-1 regional --reason ROSAENG-1234
 
-  zoa session start us-east-1 regional --reason ROSAENG-1234 --exec-script 'zoa actions | head -1'
+  zoa session start us-east-1 regional --reason ROSAENG-1234 --exec-script 'zoa action catalog | head -1'
 
   zoa session start us-east-1 mc01 --reason ROSAENG-1234 --no-connect -o json
 

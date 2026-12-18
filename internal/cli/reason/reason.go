@@ -1,4 +1,4 @@
-// Package reason resolves the operator reason for zoa run (--reason flag, then ZOA_REASON).
+// Package reason resolves the operator reason for zoa action run (--reason flag, then ZOA_REASON).
 package reason
 
 import (

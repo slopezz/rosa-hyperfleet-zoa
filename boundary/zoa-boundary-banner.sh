@@ -56,7 +56,7 @@ zoa_boundary_print_motd() {
   printf '    Target:      %s  (type: %s)\n' "${target}" "${target_type}"
   printf '    Region:      %s\n' "${region}"
   echo ""
-  echo "    Audited container in the target VPC. Run Trusted Actions with zoa run;"
+  echo "    Audited container in the target VPC. Run Trusted Actions with zoa action run;"
   echo "    operator attribution uses the identity bridge."
   echo ""
   zoa_boundary_prompt_session_reason
@@ -64,7 +64,7 @@ zoa_boundary_print_motd() {
   echo "==> Agent and session docs (Claude Code + humans)"
   echo "    ~/.claude/CLAUDE.md       — ROSA Seaplane architecture, boundary rules, RC vs MC, identity bridge, TA workflow"
   echo "    ~/.claude/ZOA_SESSION.md  — this session (deployment, target, target type)"
-  echo "    ~/.claude/ZOA_ACTIONS.md  — offline TA catalog (live API: zoa actions)"
+  echo "    ~/.claude/ZOA_ACTIONS.md  — offline TA catalog (live API: zoa action catalog)"
   echo "    ~/.claude/ZOA_BREAKGLASS_PROFILES.md — offline break-glass profiles (last resort; see CLAUDE.md)"
   echo "    Claude Code: plain 'claude' = new chat; 'claude --resume' = pick a prior chat (or --continue for latest)"
   echo ""
@@ -165,9 +165,9 @@ zoa_boundary_print_hard_and_inactivity_termination() {
 zoa_boundary_print_quick_start() {
   echo "==> Quick start"
   if [[ -n "${ZOA_REASON:-}" ]] && zoa_boundary_reason_valid "${ZOA_REASON}"; then
-    echo "    zoa run <action> ..."
+    echo "    zoa action run <action> ..."
   else
-    echo "    zoa run <action> ... --reason ROSAENG-1234"
+    echo "    zoa action run <action> ... --reason ROSAENG-1234"
   fi
   echo ""
 }
@@ -254,7 +254,7 @@ zoa_boundary_reason_set_in_md() {
   sed -i --regexp-extended "s/\\|[[:space:]]*Reason[[:space:]]*\\|[^|]*\\|/| Reason | ${value} |/" "${path}"
 }
 
-# Session default for zoa run: export ZOA_REASON (CLI) and mirror to ZOA_SESSION.md (Claude).
+# Session default for zoa action run: export ZOA_REASON (CLI) and mirror to ZOA_SESSION.md (Claude).
 zoa_boundary_reason_apply() {
   local value="${1:-}"
   export ZOA_REASON="${value}"
@@ -281,17 +281,17 @@ zoa_boundary_prompt_session_reason() {
   local current="${ZOA_REASON:-}"
   if [[ -n "${current}" ]] && zoa_boundary_reason_valid "${current}"; then
     echo "==> Session reason"
-    printf '    %s — default for every zoa run on this task (ZOA_REASON).\n' "${current}"
+    printf '    %s — default for every zoa action run on this task (ZOA_REASON).\n' "${current}"
     echo ""
     printf '    %-32s%s\n' "reason <ticket>" "new session default"
-    printf '    %-32s%s\n' "zoa run ... --reason <ticket>" "one-off override only"
+    printf '    %-32s%s\n' "zoa action run ... --reason <ticket>" "one-off override only"
     echo ""
     return 0
   fi
 
   echo "==> Session reason"
-  echo "    Set a default for all zoa run in this session (including agents)."
-  echo "    Press Enter to skip — then use zoa run ... --reason each time."
+  echo "    Set a default for all zoa action run in this session (including agents)."
+  echo "    Press Enter to skip — then use zoa action run ... --reason each time."
   echo ""
   local reply=""
   if [[ -t 0 ]]; then
@@ -301,7 +301,7 @@ zoa_boundary_prompt_session_reason() {
   fi
   reply="$(echo "${reply}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
   if [[ -z "${reply}" ]]; then
-    echo "    No session default — use zoa run ... --reason <ticket> each time."
+    echo "    No session default — use zoa action run ... --reason <ticket> each time."
     echo ""
     return 0
   fi
@@ -314,7 +314,7 @@ zoa_boundary_prompt_session_reason() {
   printf '    Set session reason to %s (exported ZOA_REASON).\n' "${reply}"
   echo ""
   printf '    %-32s%s\n' "reason <ticket>" "new session default"
-  printf '    %-32s%s\n' "zoa run ... --reason <ticket>" "one-off override only"
+  printf '    %-32s%s\n' "zoa action run ... --reason <ticket>" "one-off override only"
   echo ""
 }
 
@@ -384,9 +384,9 @@ zoa_boundary_print_container_startup_banner() {
 
   echo "=== Boundary ready for connections ==="
   echo "Docs: CLAUDE.md, ZOA_SESSION.md, ZOA_ACTIONS.md, ZOA_BREAKGLASS_PROFILES.md under /home/sre/.claude/"
-  echo "Execute TAs:   zoa run <action> ... --reason ROSAENG-1234"
-  echo "List actions:  zoa actions  |  zoa catalog --offline  |  zoa describe <action>"
-  echo "List profiles: zoa breakglass profiles  |  zoa breakglass profiles --offline  |  zoa breakglass describe <profile>"
+  echo "Execute TAs:   zoa action run <action> ... --reason ROSAENG-1234"
+  echo "List actions:  zoa action catalog  |  zoa action catalog --offline  |  zoa action describe <action>"
+  echo "List profiles: zoa breakglass catalog  |  zoa breakglass catalog --offline  |  zoa breakglass describe <profile>"
   echo ""
   echo "Boundary is ready. Waiting for ECS Exec connections..."
   echo "Container will stay running until the task is terminated."

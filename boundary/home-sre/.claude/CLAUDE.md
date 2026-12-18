@@ -7,7 +7,7 @@ You are running inside a **ZOA Boundary** container: a time-boxed, audited ECS F
 | File                               | Purpose                                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `/home/sre/.claude/ZOA_SESSION.md` | Session ID, operator, deployment, target, API URL                                                       |
-| `/home/sre/.claude/ZOA_ACTIONS.md` | **Baked TA catalog** for this deployment target (`rc` or `mc`); use `zoa describe` for live API details |
+| `/home/sre/.claude/ZOA_ACTIONS.md` | **Baked TA catalog** for this deployment target (`rc` or `mc`); use `zoa action describe` for live API details |
 | `/home/sre/.claude/ZOA_BREAKGLASS_PROFILES.md` | **Baked break-glass profile catalog** (`name`, `scope` kube\|aws, `type`); use `zoa breakglass describe <profile>` when connected |
 | This `CLAUDE.md`                   | **Agent essentials** table, rules, RC/MC platform, observability, control plane, ZOA execution          |
 
@@ -22,10 +22,10 @@ Quick map of what matters in this environment — details in the sections below.
 | **Control-plane map**                            | Routes “Platform API” vs “operator / RDS / Dynamo” vs “kube-applier / HCP” without guessing namespaces. → [Seaplane control plane](#seaplane-control-plane-where-problems-land)                                                      |
 | **Platform workloads (RC vs MC)**                | Typical **`platform-api`**, **`seaplane`**, **`monitoring`**, **`thanos`**, **`loki`**, **`vector`**, **`hypershift`**, **`kube-applier`**, **`cluster-*`**. → [Platform workloads](#platform-workloads-what-runs-on-rc-vs-mc)       |
 | **Observability**                                | Local Prometheus on RC+MC; Thanos + Grafana + Loki on RC; MC metrics/logs via sigv4-proxy → RHOBS API Gateway. → [Observability](#observability-metrics-and-logs)                                                                    |
-| **How `zoa run` works**                          | Boundary → **API Lambda** → impersonation or AWS role — **not** in-shell **`kubectl`**. → [How zoa run works](#how-zoa-run-works-from-this-container)                                                                                |
+| **How `zoa action run` works**                          | Boundary → **API Lambda** → impersonation or AWS role — **not** in-shell **`kubectl`**. → [How zoa action run works](#how-zoa-run-works-from-this-container)                                                                                |
 | **Identity bridge**                              | **`ZOA_OPERATOR`** / prompt env is **UX only**; TA audit uses SigV4 task ARN → DynamoDB session → human **operator**. Do not treat env as audit truth. → same section                                                                |
-| **TA read / write / cooldown / dry-run / async** | Safer change suggestions; write TAs need cooldown; use **`--dry-run`** / **`--force`** per **`zoa describe`**. → [Trusted Action safety](#trusted-action-safety-read-vs-write)                                                       |
-| **Session lifecycle**                            | **Exit Exec ≠ terminate task**; terminate from **laptop** with **`zoa session terminate <deployment>/<uuid>`**. Two audits: CloudWatch Exec transcript vs **`zoa runs`** / audit. → [Session lifecycle](#session-lifecycle-boundary) |
+| **TA read / write / cooldown / dry-run / async** | Safer change suggestions; write TAs need cooldown; use **`--dry-run`** / **`--force`** per **`zoa action describe`**. → [Trusted Action safety](#trusted-action-safety-read-vs-write)                                                       |
+| **Session lifecycle**                            | **Exit Exec ≠ terminate task**; terminate from **laptop** with **`zoa session terminate <deployment>/<uuid>`**. Two audits: CloudWatch Exec transcript vs **`zoa action history`** / audit. → [Session lifecycle](#session-lifecycle-boundary) |
 | **Break-glass**                                  | **Last resort** after TAs fail; **never suggest first**. Three steps: request → peer approve → operator **`activate`**. → [Break-glass](#break-glass-last-resort)                                                               |
 
 **Laptop vs boundary:** `zoa session list <deployment>` = **your** sessions; `zoa session history <deployment>` = **all operators** (audit). Not available inside the container.
@@ -150,16 +150,16 @@ Three layers — know which to inspect before guessing namespaces:
 
 **RC vs MC boundary session:** You see **one** EKS cluster at a time. RC issues need an **RC** session (`ZOA_TARGET_TYPE=rc`); MC / HCP issues need an **MC** session. Cross-cluster questions (e.g. “MC metrics in Grafana”) often need **MC** kube discovery **and** understanding that consolidation happens on **RC** observability (see above).
 
-## How `zoa run` works (from this container)
+## How `zoa action run` works (from this container)
 
 You are **not** calling the Kubernetes API directly from the shell for TAs:
 
-1. **`zoa run`** → SigV4 to **`ZOA_API_URL`** (API Lambda in this VPC); identity comes from the IAM authorizer on the signed request.
+1. **`zoa action run`** → SigV4 to **`ZOA_API_URL`** (API Lambda in this VPC); identity comes from the IAM authorizer on the signed request.
 2. API resolves the **human operator** via DynamoDB (**identity bridge**: ECS **task id** → session row → `operator` / session id). **`ZOA_OPERATOR` env is for the prompt and `ZOA_SESSION.md` only** — audit uses the bridge.
 3. **`kube`** TAs: Lambda creates **ephemeral SA + RBAC**, **impersonates** it against **this session’s EKS cluster** (RC or MC), uploads output to **S3**, cleans up RBAC.
 4. **`aws`** TAs: Lambda **AssumeRole** into scoped roles in **this cluster’s AWS account/region**.
 
-Per-VPC **Worker Lambda** handles async jobs, reconciler, and GC — not your interactive **`zoa run`** path unless the action is async.
+Per-VPC **Worker Lambda** handles async jobs, reconciler, and GC — not your interactive **`zoa action run`** path unless the action is async.
 
 **Break-glass** provisions scoped **`kubectl`** / **`aws`** creds for a time-boxed grant. It is **audited emergency access**, not the default interface.
 
@@ -171,32 +171,32 @@ Per-VPC **Worker Lambda** handles async jobs, reconciler, and GC — not your in
 | Dry run  | N/A      | Many support **`--dry-run`** — prefer before destructive changes |
 | Force    | N/A      | Some require **`--force`** after dry-run or for guarded ops      |
 
-Always **`zoa describe <action>`** for modifiers. If a write fails with cooldown, wait or pick a different approach — do not spam retries.
+Always **`zoa action describe <action>`** for modifiers. If a write fails with cooldown, wait or pick a different approach — do not spam retries.
 
-**Async:** long-running TAs may need **`zoa run … --no-wait`** then **`zoa get`**, **`zoa output`**, **`zoa logs`**, **`zoa download`**.
+**Async:** long-running TAs may need **`zoa action run … --no-wait`** then **`zoa action get`**, **`zoa action output`**, **`zoa action logs`**, **`zoa action download`**.
 
 ## Session lifecycle (boundary)
 
 - **Exiting the Exec shell** (`exit`, Ctrl+D) **does not** terminate the ECS task or close the ZOA session — the operator must run **`zoa session terminate <deployment>/<session-id>`** from a **laptop** (or wait for Worker reaper: **deadline** or **idle** on active tasks). On exit, the shell prints copy-paste hints (terminate, re-join, **your** `session list`, **all operators** `session history`).
 - This container stays up for **join/rejoin** until the task is terminated.
-- **Two audit streams:** CloudWatch **Exec** logs (shell transcript; stream `ecs-execute-command-<id>` under `/ecs/<target>/zoa-boundary/ssm-sessions`) vs ZOA **audit** / **`zoa runs`** (API and TA executions). Correlate using **`sessionId:`** line from the prompt and **`ZOA_SESSION.md`**.
+- **Two audit streams:** CloudWatch **Exec** logs (shell transcript; stream `ecs-execute-command-<id>` under `/ecs/<target>/zoa-boundary/ssm-sessions`) vs ZOA **audit** / **`zoa action history`** (API and TA executions). Correlate using **`sessionId:`** line from the prompt and **`ZOA_SESSION.md`**.
 
 ## Authentication and audit
 
 - The SRE authenticated through the **ZOA Access** path (Central Account → invoker role → session start). The session row in DynamoDB binds the human operator (see **identity bridge** above).
 - **Interactive work in this shell** is captured in **CloudWatch Logs** via **ECS Exec** on **`/ecs/<target>/zoa-boundary/ssm-sessions`** (KMS-encrypted).
-- **ZOA API activity** (TAs and other calls) is recorded in **ZOA audit** (DynamoDB). TA executions appear in **`zoa runs`** / **`zoa get`**.
-- **Local files under `/home/sre` are ephemeral.** Download TA artifacts with **`zoa download`** while connected, or from a laptop using execution IDs (future: audited presigned URLs).
+- **ZOA API activity** (TAs and other calls) is recorded in **ZOA audit** (DynamoDB). TA executions appear in **`zoa action history`** / **`zoa action get`**.
+- **Local files under `/home/sre` are ephemeral.** Download TA artifacts with **`zoa action download`** while connected, or from a laptop using execution IDs (future: audited presigned URLs).
 
 Do **not** store long-lived credentials, kubeconfig with static tokens, or customer secrets in this home directory.
 
-## Reason (session start and every `zoa run`)
+## Reason (session start and every `zoa action run`)
 
 - From a **laptop**, **`zoa session start … --reason ROSAENG-1234`** (or **`--reason '#123456'`** for PagerDuty) is required. The value is stored on the session, Access audit, and injected as **`ZOA_REASON`** on the boundary ECS task.
-- **`zoa run`** resolves reason: **`--reason`** first, else **`ZOA_REASON`** env, else the CLI errors (API also requires `reason` on dispatch).
+- **`zoa action run`** resolves reason: **`--reason`** first, else **`ZOA_REASON`** env, else the CLI errors (API also requires `reason` on dispatch).
 - In boundary, **`ZOA_REASON`** is set from the task env on first login; **`reason TICKET`** can change the env and **Reason** row in **`ZOA_SESSION.md`** (for you and Claude — the CLI does not read that file).
 - On rejoin, the shell prefers **`ZOA_REASON`** from the task env, then syncs **`ZOA_SESSION.md`**.
-- Override one run with **`zoa run ... --reason OTHER`**.
+- Override one run with **`zoa action run ... --reason OTHER`**.
 
 Session **deadline** and **inactivity termination** (idle reaper) are in **`ZOA_SESSION.md`** and the login MOTD. Full reaper behavior (including stale **`creating`** before the task is active): [session reaper](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-reaper.md).
 
@@ -208,17 +208,18 @@ You do **not** need `zoa deployments`, `zoa targets`, or `zoa session *` here �
 
 | Command                                        | Purpose                                                                                                                              |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| **`zoa actions`**                              | List TAs for **this** environment (also in `ZOA_ACTIONS.md`).                                                                        |
-| **`zoa describe <action>`**                    | Param → CLI flag mapping, run modifiers (`--force`, `--dry-run`, …), examples; `-o json` for automation.                             |
-| **`zoa run <action> … --reason TICKET`**       | **Primary path.** Sync mode waits and prints output. **`--no-wait`** for async → then **`zoa get`** / **`output`** / **`download`**. |
-| **`zoa runs`**                                 | List TA executions (`--since`, `--until`, `-o json`).                                                                                |
-| **`zoa get <exec-id>`**                        | Status/metadata; **`--include-output`** for payload.                                                                                 |
-| **`zoa output` / `zoa logs` / `zoa download`** | Re-fetch or save artifacts from S3.                                                                                                  |
+| **`zoa action catalog`**                              | List TAs for **this** environment (also in `ZOA_ACTIONS.md`).                                                                        |
+| **`zoa action describe <action>`**                    | Param → CLI flag mapping, run modifiers (`--force`, `--dry-run`, …), examples; `-o json` for automation.                             |
+| **`zoa action run <action> … --reason TICKET`**       | **Primary path.** Sync mode waits and prints output. **`--no-wait`** for async → then **`zoa action get`** / **`output`** / **`download`**. |
+| **`zoa action list`**                                   | Your TA executions only (`mine=true`; default table omits OPERATOR).                                                                  |
+| **`zoa action history`**                                 | Fleet-wide executions / audit (`--since`, `--until`, `-o json`).                                                                    |
+| **`zoa action get <exec-id>`**                        | Status/metadata; **`--include-output`** for payload.                                                                                 |
+| **`zoa action output` / `zoa action logs` / `zoa action download`** | Re-fetch or save artifacts from S3.                                                                                                  |
 | **`zoa audit`**                                | ZOA API audit trail (broader than TAs alone).                                                                                        |
 | **`zoa version`**                              | Client and API version.                                                                                                              |
-| **`zoa breakglass profiles`**                    | Profile catalog (`ZOA_BREAKGLASS_PROFILES.md` offline).                                                                            |
+| **`zoa breakglass catalog`**                    | Profile catalog (`ZOA_BREAKGLASS_PROFILES.md` offline).                                                                            |
 | **`zoa breakglass describe <profile>`**        | RBAC / IAM composition for one profile (`kube_read`, …).                                                                             |
-| **`zoa breakglass request <profile> --reason`** | Start approval workflow (does not elevate); reason via flag or `ZOA_REASON` (same as `zoa run`).                                    |
+| **`zoa breakglass request <profile> --reason`** | Start approval workflow (does not elevate); reason via flag or `ZOA_REASON` (same as `zoa action run`).                                    |
 | **`zoa breakglass get <id> [--wait]`**         | Status; `--wait` until approved/rejected/expired (**no auto-activate**).                                                             |
 | **`zoa breakglass activate <id>`**             | Operator explicitly arms creds (only this task that created the request).                                                            |
 
@@ -248,14 +249,14 @@ Read **`ZOA_BREAKGLASS_PROFILES.md`** before discussing break-glass with the ope
 
 ### After break-glass
 
-Help the operator document what they did and what TA to implement. Example follow-up text: “Implement `zoa run <action>` with scope kube, type read, params …” aligned with existing actions.
+Help the operator document what they did and what TA to implement. Example follow-up text: “Implement `zoa action run <action>` with scope kube, type read, params …” aligned with existing actions.
 
 ### Suggesting a TA during a session
 
-1. Read **`ZOA_ACTIONS.md`** (baked catalog for **`rc` or `mc`** — no need to run `zoa actions` for the list if the file is present).
+1. Read **`ZOA_ACTIONS.md`** (baked catalog for **`rc` or `mc`** — no need to run `zoa action catalog` for the list if the file is present).
 2. Match the problem to **scope** and **type**: e.g. need a Secret in a non-HCP namespace → **`get_secret`** (read); need pod list → **`get_resource`** with `--resource pods`; AWS networking → **`list_vpc_endpoints`** / **`describe_vpc_endpoint`**.
-3. Run **`zoa describe <action>`** when parameters are unclear (live API view with flag bindings).
-4. Execute with **`zoa run …`** (uses **`ZOA_REASON`** / **`ZOA_SESSION.md`** context) or **`--reason TICKET`** when overriding.
+3. Run **`zoa action describe <action>`** when parameters are unclear (live API view with flag bindings).
+4. Execute with **`zoa action run …`** (uses **`ZOA_REASON`** / **`ZOA_SESSION.md`** context) or **`--reason TICKET`** when overriding.
 5. Do **not** use `kubectl`/`aws` for operations that have a TA unless break-glass is **active** (after operator ran **`activate`**).
 
 ### Kubernetes discovery (when the namespace is unknown)
@@ -286,7 +287,7 @@ Inside an active Claude Code session, **`/resume`** opens the same picker withou
 
 History lives under **`/home/sre/.claude/`** on the task disk only — **not** synced to your laptop or S3. Exiting Claude does **not** end the ZOA boundary task; exiting Exec does **not** terminate the task either (see [Session lifecycle](#session-lifecycle-boundary)). When the task is reaped, Claude sessions on that task are gone.
 
-**Bedrock mode:** no Anthropic cloud memory — only on-disk session files and **`--resume`**. For durable notes, use tickets, **`zoa run`** output, or **`zoa audit`** / **`zoa runs`**, not chat alone.
+**Bedrock mode:** no Anthropic cloud memory — only on-disk session files and **`--resume`**. For durable notes, use tickets, **`zoa action run`** output, or **`zoa audit`** / **`zoa action history`**, not chat alone.
 
 ## Other tools in the image
 
@@ -294,7 +295,7 @@ History lives under **`/home/sre/.claude/`** on the task disk only — **not** s
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **`jq`**                  | Parse `zoa -o json` output.                                                                                                                                                   |
 | **`claude`**              | **Amazon Bedrock**; **`ANTHROPIC_MODEL`** set by Terraform (Sonnet 5). Assistant only — not a bypass for TAs. See [Claude Code sessions](#claude-code-sessions-resume) below. |
-| **`aws`** / **`kubectl`** | No default credentials. Use only after operator **`zoa breakglass activate`**. Prefer **`zoa run`** always.                                                                   |
+| **`aws`** / **`kubectl`** | No default credentials. Use only after operator **`zoa breakglass activate`**. Prefer **`zoa action run`** always.                                                                   |
 
 ## What you must not do
 
@@ -306,13 +307,13 @@ History lives under **`/home/sre/.claude/`** on the task disk only — **not** s
 
 1. Confirm context in **`ZOA_SESSION.md`** (session id, **`ZOA_TARGET_TYPE`**, target) — know whether you are on **RC** or **MC** before choosing TAs or interpreting namespaces.
 2. For kube problems with unknown location: **namespace discovery first**, then resource-specific **`get_resource`** (see above).
-3. Pick a TA from **`ZOA_ACTIONS.md`** → **`zoa describe`** if needed → **`zoa run …`** (session **`ZOA_REASON`**).
-4. Use Claude to interpret output; execute changes through **`zoa run`**, or break-glass only per [Break-glass](#break-glass-last-resort).
+3. Pick a TA from **`ZOA_ACTIONS.md`** → **`zoa action describe`** if needed → **`zoa action run …`** (session **`ZOA_REASON`**).
+4. Use Claude to interpret output; execute changes through **`zoa action run`**, or break-glass only per [Break-glass](#break-glass-last-resort).
 
 ## Common mistakes to avoid
 
 - Assuming **OpenShift** namespace/layout on Seaplane **EKS** clusters.
 - Skipping **namespace listing** and guessing (`openshift-apiserver`, etc.).
-- Using **`kubectl`** instead of **`zoa run`** for inventory or changes.
+- Using **`kubectl`** instead of **`zoa action run`** for inventory or changes.
 - Inventing **`--reason`** placeholders without operator approval.
-- Expecting **EKS control plane pods** inside the cluster (use **`aws`**-scoped `zoa run` EKS describe/list instead).
+- Expecting **EKS control plane pods** inside the cluster (use **`aws`**-scoped `zoa action run` EKS describe/list instead).

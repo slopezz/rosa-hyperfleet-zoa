@@ -4,7 +4,7 @@ On your **laptop**, ZOA finds the right **Access Lambda** for a Seaplane environ
 
 | Doc                                                                            | Use when                                                            |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| [Operator workflow](operator-workflow.md)                                      | Full session path (start, join, `zoa run`, terminate)               |
+| [Operator workflow](operator-workflow.md)                                      | Full session path (start, join, `zoa action run`, terminate)        |
 | [Boundary architecture — Discovery](../boundary/architecture.md#discovery-ssm) | **Which account** holds which SSM path (diagram + MC targets in RC) |
 
 This page covers **CLI behavior only**: default reads, regional failover, and DR overrides.

@@ -9,7 +9,7 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("zoa run list_eks_clusters", func() {
+var _ = Describe("zoa action run list_eks_clusters", func() {
 	for _, tgt := range targets {
 		tgt := tgt
 
@@ -38,7 +38,7 @@ var _ = Describe("zoa run list_eks_clusters", func() {
 	}
 })
 
-var _ = Describe("zoa run describe_eks_cluster", func() {
+var _ = Describe("zoa action run describe_eks_cluster", func() {
 	for _, tgt := range targets {
 		tgt := tgt
 

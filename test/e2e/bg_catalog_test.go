@@ -1,7 +1,7 @@
 //go:build e2e
 
 // In-boundary break-glass catalog: profiles list/filters, describe output, unknown profile.
-// Offline markdown catalog: internal/cli and profilecatalog unit tests.
+// Offline markdown catalog: internal/cli and breakglasscatalog unit tests.
 
 package e2e
 

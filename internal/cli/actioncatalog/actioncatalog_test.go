@@ -21,7 +21,7 @@ func TestMarkdown_WhenTargetTypeRC_ItShouldIncludeRCContext(t *testing.T) {
 	if !strings.Contains(body, "## get_resource") {
 		t.Fatal("expected get_resource section")
 	}
-	if !strings.Contains(body, "Global `zoa run` flags") {
+	if !strings.Contains(body, "Global `zoa action run` flags") {
 		t.Fatal("expected global run flags section")
 	}
 	if !strings.Contains(body, "**Timeout:**") {

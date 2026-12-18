@@ -44,7 +44,7 @@ sequenceDiagram
     API->>DDB: append activate_events
     API->>Audit: breakglass activate
     B->>B: Write kubeconfig / aws-credentials, update active symlinks
-    Note over B: stock kubectl / aws (not zoa run)
+    Note over B: stock kubectl / aws (not zoa action run)
 ```
 
 **Activate is not implicit:** `request --wait` and `get --wait` only poll **approval**; the operator must run `zoa breakglass activate` explicitly (`internal/cli/breakglass_flow.go`).
@@ -115,7 +115,7 @@ Break-glass favors **interactive** stock CLIs over a single Lambda TA execution.
 
 **Kubernetes audit:** `user.username` is `system:serviceaccount:zoa-jobs:zoa-bg-<requestId>` — filter EKS audit logs on that SA name to correlate with the grant id.
 
-Code path: `EnsureBreakglassKube` → `createBreakglassResourcesIdempotent` (`pkg/executor/breakglass_resources.go`), token issue (`pkg/executor/breakglass_kube.go`), HTTP handler `handleActivateBreakglassRequest` (`pkg/api/breakglass.go`).
+Code path: `EnsureBreakglassKube` → `createBreakglassResourcesIdempotent` (`pkg/executor/breakglass_resources.go`), token issue (`pkg/executor/breakglass_kube.go`), HTTP handler `handleBreakglassRequestActivate` (`pkg/api/breakglass_request.go`).
 
 ### Aws scope
 
@@ -168,7 +168,7 @@ The apiserver never sees the human username; attribution chains **boundary task*
 
 | Dimension    | Trusted Action                                 | Break-glass                                                           |
 | ------------ | ---------------------------------------------- | --------------------------------------------------------------------- |
-| Entry        | `zoa run <action>`                             | `zoa breakglass activate` then stock CLI                              |
+| Entry        | `zoa action run <action>`                      | `zoa breakglass activate` then stock CLI                              |
 | K8s identity | `zoa-exec-<executionId>` per run               | `zoa-bg-<requestId>` per grant                                        |
 | AWS identity | Shared read/write TA roles per TA              | Standing BG roles + `zoa-bg-<requestId>` session                      |
 | Execution    | Sync impersonation or async Job + `zoa-runner` | No executor `Execute()`; operator drives tools                        |
@@ -203,7 +203,7 @@ Executor env mirrors TA EKS settings (`EKS_CLUSTER_*`, `ZOA_JOBS_NAMESPACE`) bec
 | Package                                | Role                                                                    |
 | -------------------------------------- | ----------------------------------------------------------------------- |
 | `pkg/breakglass/`                      | Profile catalog (scope kube\|aws, RBAC or IAM composition, TTL)         |
-| `pkg/api/breakglass.go`                | HTTP: request, approve, activate, list                                  |
+| `pkg/api/breakglass_request.go`        | HTTP: request create/get/list, activate                                 |
 | `pkg/executor/breakglass_*.go`         | Kube RBAC + token, STS assume                                           |
 | `pkg/store/`                           | Break-glass request persistence                                         |
 | `internal/cli/breakglassactivegrants/` | Go side of `active` + credential paths (shell prompt consumes `active`) |

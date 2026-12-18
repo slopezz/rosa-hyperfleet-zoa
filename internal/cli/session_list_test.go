@@ -35,31 +35,6 @@ func TestListSessions_WhenCalled_ItShouldSetMineTrue(t *testing.T) {
 	}
 }
 
-func TestListSessionsHistory_WhenCalled_ItShouldNotSetMine(t *testing.T) {
-	mock := &mockClient{
-		listSessionsFn: func(_ context.Context, query url.Values) (*client.SessionList, error) {
-			if query.Get("mine") != "" {
-				t.Fatal("history must not set mine=true")
-			}
-			if query.Get("operator") != "alice" {
-				t.Fatalf("expected operator filter, got %q", query.Get("operator"))
-			}
-			return &client.SessionList{Items: []client.Session{}}, nil
-		},
-	}
-	global := newMockGlobalOpts(mock)
-	err := listSessions(context.Background(), global, sessionListOpts{
-		deployment: "us-east-1",
-		fleetView:  true,
-		operator:   "alice",
-		since:      "24h",
-		limit:      50,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
 func TestFormatExecSessionsForTable(t *testing.T) {
 	tests := []struct {
 		name string
@@ -112,7 +87,7 @@ func TestPrintSessionTable_WhenListMode_ItShouldIncludeStopReasonAndEnded(t *tes
 
 	var buf bytes.Buffer
 	opts := &GlobalOptions{OutputFormat: output.FormatTable}
-	if err := printSessionTable(&buf, opts, "us-east-1-eph", list, false); err != nil {
+	if err := printSessionTable(&buf, opts, "us-east-1-eph", list, true); err != nil {
 		t.Fatalf("printSessionTable: %v", err)
 	}
 
@@ -156,7 +131,7 @@ func TestPrintSessionTable_WhenWide_ItShouldIncludeIdentityColumns(t *testing.T)
 
 	var buf bytes.Buffer
 	opts := &GlobalOptions{OutputFormat: output.FormatWide}
-	if err := printSessionTable(&buf, opts, "us-east-1-eph", list, true); err != nil {
+	if err := printSessionTable(&buf, opts, "us-east-1-eph", list, true /* mine: wide list still shows OPERATOR */); err != nil {
 		t.Fatalf("printSessionTable: %v", err)
 	}
 

@@ -7,7 +7,7 @@ ZOA Boundary is an **ephemeral jump server** in the **same VPC** as the target E
 Design principles:
 
 1. **Ephemeral** — No persistent disk state. TA artifacts live in **S3**; session metadata in **DynamoDB**. Flow: `session start` → work → **`session terminate`** from the laptop (or reaper).
-2. **Shareable execution IDs** — Any authorized operator can inspect a TA run with `zoa get` / `zoa output` / `zoa runs` without sharing a session.
+2. **Shareable execution IDs** — Any authorized operator can inspect a TA run with `zoa action get` / `zoa action output` / `zoa action history` without sharing a session.
 3. **Single CLI** — `zoa` covers sessions, TAs, discovery, and audit.
 4. **Co-deployed with TA plane** — Boundary ECS, Lambdas, and IAM ship in the same Seaplane Terraform modules (`zoa-lambda`, `zoa-access`, `zoa`).
 5. **Reason-scoped sessions** — Each session carries a **reason** (Jira / PagerDuty) at start; multiple sessions may share one reason over time.
@@ -17,12 +17,12 @@ Design principles:
 | Component         | Where                  | Responsibility                                         |
 | ----------------- | ---------------------- | ------------------------------------------------------ |
 | **Access Lambda** | RC account, **no VPC** | Sessions, targets, `ecs:RunTask`, deployment discovery |
-| **API Lambda**    | **Each** target VPC    | `zoa run`, TA execution, API audit                     |
+| **API Lambda**    | **Each** target VPC    | `zoa action run`, TA execution, API audit              |
 | **Worker Lambda** | Each target VPC        | Reconciler, GC, **boundary reaper**                    |
 | **Boundary ECS**  | Each target VPC        | Interactive shell + Claude assist                      |
 
 **Laptop** → **Access** only (`zoa session *`, `zoa deployments`, `zoa targets`).  
-**Inside boundary** → **API** (`zoa run`, `zoa actions`, `zoa breakglass …`, …).
+**Inside boundary** → **API** (`zoa action run`, `zoa action catalog`, `zoa breakglass …`, …).
 
 A compromised **invoker** can manage sessions but cannot impersonate arbitrary TA callers without the **boundary task role** on that VPC’s API URL.
 

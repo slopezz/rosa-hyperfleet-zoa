@@ -47,11 +47,11 @@ var _ = BeforeSuite(func() {
 	for _, tgt := range targets {
 		// `zoa version` deliberately never fails (it prints "Server: unreachable"
 		// and returns nil so `zoa version` works offline) so it can't be used as
-		// a health check. `zoa actions` makes a real authenticated call and
+		// a health check. `zoa action catalog` makes a real authenticated call and
 		// propagates connectivity/auth/profile errors as a non-zero exit —
 		// exactly the class of failure (e.g. a missing AWS_PROFILE) this check
 		// exists to catch fast, before every spec fails with the same error.
-		out, err := runZoa(tgt, "actions")
+		out, err := runZoa(tgt, "action", "catalog")
 		Expect(err).NotTo(HaveOccurred(),
 			"pre-flight check failed for target %q (%s, AWS_PROFILE=%s) — is the URL reachable and is that profile authorized to invoke it?\n%s",
 			tgt.Name, tgt.APIURL, tgt.AWSProfile, out)

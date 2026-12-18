@@ -1243,7 +1243,7 @@ func TestHandleGetExecution_WhenTarGzWithoutManifest_ItShouldReturnDownloadHint(
 	json.NewDecoder(rr.Body).Decode(&resp)
 
 	outputStr, ok := resp["output"].(string)
-	if !ok || !strings.Contains(outputStr, "zoa download") {
+	if !ok || !strings.Contains(outputStr, "zoa action download") {
 		t.Errorf("expected download hint, got %v", resp["output"])
 	}
 }

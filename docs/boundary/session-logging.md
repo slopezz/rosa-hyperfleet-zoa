@@ -4,10 +4,10 @@ Boundary sessions produce **two audit layers**:
 
 | Layer                       | Store                                  | Use for                                                                                                   |
 | --------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| **ECS Exec PTY transcript** | CloudWatch Logs (`ssm-sessions` group) | Shell forensics: commands typed, `zoa run` stdout in the session, Claude TUI output                       |
+| **ECS Exec PTY transcript** | CloudWatch Logs (`ssm-sessions` group) | Shell forensics: commands typed, `zoa action run` stdout in the session, Claude TUI output                |
 | **ZOA application audit**   | DynamoDB **audit** + **executions**    | TA dispatch proof, parameters, operator attribution via [identity bridge](../platform/identity-bridge.md) |
 
-`zoa run` is recorded in DynamoDB **even if** Exec logging fails. Use **`zoa runs`** / **`zoa audit`** for TA detail; use CloudWatch for interactive shell evidence.
+`zoa action run` is recorded in DynamoDB **even if** Exec logging fails. Use **`zoa action history`** / **`zoa audit`** for TA detail; use CloudWatch for interactive shell evidence.
 
 ## Log groups (per target cluster)
 
@@ -28,7 +28,7 @@ FedRAMP AU-09: dedicated exec log group, KMS encryption, `cloudWatchEncryptionEn
 
 ## What Exec PTY logging captures
 
-- Interactive shell input and output (including `zoa run` printed in the session).
+- Interactive shell input and output (including `zoa action run` printed in the session).
 - **`session … --exec-script`**: same PTY capture as interactive Exec (MOTD, prompts, plugin banners, plus the automation script). Exec-script stdout on the laptop is this full transcript, not a minimal script-only log.
 - **Claude Code** TUI: partial terminal capture; model payloads are **not** in Exec logs. Optional [Bedrock model invocation logging](https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html) (metadata only) is separate account-level configuration in Seaplane Bedrock modules.
 

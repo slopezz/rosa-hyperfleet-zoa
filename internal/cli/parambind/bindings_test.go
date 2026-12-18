@@ -92,7 +92,7 @@ func TestTAParamBindings_WhenComparedToActionCatalog_ItShouldCoverCommonDedicate
 			continue
 		}
 		if !dedicated[name] {
-			t.Errorf("catalog parameter %q has no dedicated zoa run flag — add to taParamBindings or viaParamOnly", name)
+			t.Errorf("catalog parameter %q has no dedicated zoa action run flag — add to taParamBindings or viaParamOnly", name)
 		}
 	}
 }

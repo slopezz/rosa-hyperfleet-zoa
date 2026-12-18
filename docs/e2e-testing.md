@@ -39,14 +39,14 @@ functional tests only.
 
 ### Functional Suite Details
 
-**Smoke-labeled TA specs** (~2 min per parallel worker): `zoa version`, `zoa actions`, kube/aws
+**Smoke-labeled TA specs** (~2 min per parallel worker): `zoa version`, `zoa action catalog`, kube/aws
 reads, `rollout_restart` dry-run, one async `--wait`. These run on consumer PRs (smoke filter)
 and again as part of the full functional suite.
 
 **Session plane e2e** (in `test/e2e/`, **`ZOA_DEPLOYMENT_NAME` contains `eph`** until int/stage has **`rrp-central`**):
 
-- **`Label("smoke")`** (consumer **`make test-e2e-smoke`**, **8m** per RC/MC worker): **`zoa deployments`**, **`zoa targets`**, session CLI validation, **`session start --no-connect`** lifecycle (list, history, terminate, list terminated).
-- **Full functional only** (**`make test-e2e`**, **30m** per worker): boundary **`start|join --exec-script`** (Exec, **`claude -p`**, **`zoa run`** with **`operator`/`session_id` bridge checks**, MOTD/PS1/reason/exit hints, **`exec_session_ids`**, **`zoa get`**) and the exec-script failure path. TA-plane specs assert **`session_id` absent** on direct **`zoa run`** / **`zoa get`** (worker profile, not boundary).
+- **`Label("smoke")`** (consumer **`make test-e2e-smoke`**, **8m** per RC/MC worker): **`zoa deployments`**, **`zoa targets`**, session CLI validation, **`session start --no-connect`** lifecycle (list, get, history, terminate).
+- **Full functional only** (**`make test-e2e`**, **30m** per worker): boundary **`start|join --exec-script`** (Exec, **`claude -p`**, **`zoa action run`** with **`operator`/`session_id` bridge checks**, MOTD/PS1/reason/exit hints, **`exec_session_ids`**, **`zoa action get`**) and the exec-script failure path. TA-plane specs assert **`session_id` absent** on direct **`zoa action run`** / **`zoa action get`** (worker profile, not boundary).
 
 See [Access boundary sessions](#access-boundary-sessions-zoa-access-e2e).
 
@@ -54,7 +54,7 @@ See [Access boundary sessions](#access-boundary-sessions-zoa-access-e2e).
 
 Same **`eph`** gate as session plane (`skipUnlessBreakglassE2E`).
 
-- **In-boundary only** for `zoa breakglass` (`profiles`, `describe`, `request`, `get`, `activate`,
+- **In-boundary only** for `zoa breakglass` (`catalog`, `describe`, `request`, `get`, `activate`,
   `list`, `history` — API Lambda via `ZOA_API_URL` in the task). From the laptop: Access plane (session,
   deployments, targets) plus **`zoa audit`** closure in `bg_session_flow_test.go`. Conformance/skip still
   uses laptop `runZoa(…, "breakglass", "profiles")` to discover live profiles against the promoted image.
@@ -80,8 +80,8 @@ Same **`eph`** gate as session plane (`skipUnlessBreakglassE2E`).
 
 **Full functional** (beyond the smoke subset): every registered Trusted Action, both scopes (`kube`/`aws`),
 read+write+dry-run, sync+async, RC and MC, real (non-dry-run) `delete_pod`/`rollout_restart`
-against `kube-system/coredns`, cooldown enforcement, all CLI commands (`get`, `runs`, `audit`,
-`output`, `logs`, `download`), generic param validation, e2e conformance checks.
+against `kube-system/coredns`, cooldown enforcement, all CLI commands (`action list`, `action get`, `action history`,
+`audit`, `output`, `logs`, `download`, `session get`), generic param validation, e2e conformance checks.
 
 **Direction (short term):** today **all** TA functional specs use **direct API** on the laptop / CI
 worker profile (no boundary); move them to **in-boundary** execution (same path as break-glass: Access session +
@@ -91,7 +91,7 @@ follow-up work.
 
 ### Monitoring Suite Details
 
-**Smoke** (`make test-e2e-smoke`, functional and monitoring both use `--label-filter=smoke`): recording rules loaded in Thanos Ruler, alerting rules loaded, infrastructure metrics present, execution metrics from smoke TAs and Access session lifecycle, recording rule **values** that do not require boundary exec-script. **`Label("full")` only:** identity bridge metric/value checks (boundary `session start --exec-script` + in-task `zoa run`) and **ECS Container Insights `TaskCount`** for `*-zoa-boundary` (smoke `session start --no-connect` + immediate terminate leaves tasks too short-lived for CloudWatch CI to emit).
+**Smoke** (`make test-e2e-smoke`, functional and monitoring both use `--label-filter=smoke`): recording rules loaded in Thanos Ruler, alerting rules loaded, infrastructure metrics present, execution metrics from smoke TAs and Access session lifecycle, recording rule **values** that do not require boundary exec-script. **`Label("full")` only:** identity bridge metric/value checks (boundary `session start --exec-script` + in-task `zoa action run`) and **ECS Container Insights `TaskCount`** for `*-zoa-boundary` (smoke `session start --no-connect` + immediate terminate leaves tasks too short-lived for CloudWatch CI to emit).
 
 **Full** (`make test-e2e`, monitoring runs without label filter): all smoke monitoring specs plus identity bridge raw metrics, `zoa:identity_bridge_hit_rate` recording rule values, boundary Container Insights TaskCount, and no critical alerts in `firing` state when those tests exist.
 
@@ -364,7 +364,7 @@ make test-e2e
 | MC     | `--gather mc` | `mc/namespaces/kube-applier/` |
 
 The happy-path spec runs `must_gather --wait` (up to 20m), downloads `output.tar.gz` via
-`zoa download`, and asserts the deployment-specific namespace path exists while the opposite
+`zoa action download`, and asserts the deployment-specific namespace path exists while the opposite
 deployment tree (`mc/` or `rc/`) does not. HCP gather (`gather=hcp`) is covered separately later
 via `E2E_HCP_CLUSTER_ID` — not part of the default deep suite yet.
 
@@ -430,11 +430,11 @@ This ensures:
 
 ### Access boundary sessions (ZOA Access e2e)
 
-The functional suite already covers **Trusted Actions** from the RC/MC API profile (`zoa run` against
+The functional suite already covers **Trusted Actions** from the RC/MC API profile (`zoa action run` against
 Lambda URLs). **Session-plane e2e** adds proof that an **SRE operator workflow through ZOA Access**
 works end to end: discover deployments and targets from the laptop, start and audit sessions, tear
 them down, and — in a second ordered chain — do what a human does after **`zoa session join`**: Exec
-into the boundary, run tooling and **`zoa run`** against the session cluster, reconnect, and leave an
+into the boundary, run tooling and **`zoa action run`** against the session cluster, reconnect, and leave an
 audit trail Access can list.
 
 Implementation detail lives in **`test/e2e/`** (spec names and scripts). This section covers **intent**,
@@ -447,9 +447,9 @@ Implementation detail lives in **`test/e2e/`** (spec names and scripts). This se
 **`session list`**, **`session history`**, **`session terminate`**, list after terminate.
 
 **Inside the boundary (Exec script, full suite only):** **`session start --exec-script`** runs a real operator script
-(bootstrap checks, **`claude -p`**, sync **`zoa run`**); **`join --exec-script`** opens a **second** Exec on
+(bootstrap checks, **`claude -p`**, sync **`zoa action run`**); **`join --exec-script`** opens a **second** Exec on
 the **same** session and checks MOTD, PS1, reason, and post-Exec hints; **`session list`** shows two
-**`exec_session_ids`**; **`zoa get`** from the RC/MC worker profile sees the TA execution; **`terminate`**
+**`exec_session_ids`**; **`zoa action get`** from the RC/MC worker profile sees the TA execution; **`terminate`**
 cleans up. Also **`join --exec-script 'false'`** after **`start --no-connect -o json`** (non-zero CLI exit).
 
 Each parallel Ginkgo worker (RC vs MC) runs the same stories against its target (`regional` vs `mc01`).
@@ -468,7 +468,7 @@ still “SRE inside the boundary task.” Session id format and CLI output for a
 | **Ordering**                             | Exec (full): per target, ordered start → join → list → get → terminate. Laptop session specs ordered within their Describe. |
 
 Exec script chain (**full functional only**): **`start --exec-script`** → **`join --exec-script`** → **`session list`**
-(two exec ids) → **`zoa get`** → **`terminate`**. Tests use CLI **`--exec-script-timeout`** **`5m`** / **`2m`**
+(two exec ids) → **`zoa action get`** → **`terminate`**. Tests use CLI **`--exec-script-timeout`** **`5m`** / **`2m`**
 (start vs reconnect). Suite ceilings: **`make test-e2e-smoke`** **8m**; full functional was just under **~10m** per RC/MC
 worker before break-glass **`Label("full")`** specs and is **~18m** with them — Makefile **`test-e2e`** /
 **`test-e2e-zoa`** ginkgo **`--timeout`** is **30m** for slow CI headroom.
@@ -476,10 +476,10 @@ worker before break-glass **`Label("full")`** specs and is **~18m** with them �
 #### Why harness markers exist (`__ZOA_E2E_*__`)
 
 **`session … --exec-script`** attaches a PTY. MOTD, **`session-manager-plugin`** banners, **`claude`**
-output, and **`zoa run`** tables all land in **one stdout stream** — not structured JSON, and lines
+output, and **`zoa action run`** tables all land in **one stdout stream** — not structured JSON, and lines
 shift when the image or plugin changes.
 
-To assert **`zoa run`** (status, action, execution id) without brittle regex over the whole
+To assert **`zoa action run`** (status, action, execution id) without brittle regex over the whole
 transcript, the in-boundary script prints **e2e-only anchors** (not a product API):
 
 | Marker                                     | Role                                                                                                      |
@@ -496,6 +496,9 @@ plugin text.
 
 #### Adding or changing session-plane e2e
 
+- **CLI spec files** use **`test/e2e/cmd_<pillar>_<subcommand>_test.go`** (for example
+  `cmd_action_history_test.go`, `cmd_action_get_test.go`, `cmd_session_get_test.go`). Ginkgo
+  `Describe` titles match the operator command (`zoa action history`, not legacy `zoa runs`).
 - Read neighboring specs under **`test/e2e/`** and match their Ginkgo layout (ordered chains,
   **`Label("smoke")`** only when the spec belongs in consumer presubmits).
 - **Central profile** for Access/session CLI; **RC/MC profile** for TA persistence checks (same split

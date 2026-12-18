@@ -1,6 +1,6 @@
 # ZOA Break-glass — Operator guide
 
-Emergency scoped **`kubectl`** / **`aws`** from the **boundary only**, after Trusted Actions. Same session, identity, and API plane as `zoa run`; different credential path (stock CLIs, not Lambda execution).
+Emergency scoped **`kubectl`** / **`aws`** from the **boundary only**, after Trusted Actions. Same session, identity, and API plane as `zoa action run`; different credential path (stock CLIs, not Lambda execution).
 
 | Document                                                             | Audience                                                                         |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -8,7 +8,7 @@ Emergency scoped **`kubectl`** / **`aws`** from the **boundary only**, after Tru
 | [Execution](execution.md)                                            | Activate, shell wiring, three clocks                                             |
 | [Evidence](evidence.md)                                              | CloudTrail / EKS audit by `zoa-bg-<request-id>`                                  |
 | [Authoring](authoring.md)                                            | `pkg/breakglass/` catalog (like [TA authoring](../trusted-actions/authoring.md)) |
-| [E2E testing — break-glass](../e2e-testing.md#break-glass-e2e)        | Boundary exec-script coverage (`bg_*` specs, session flow)                        |
+| [E2E testing — break-glass](../e2e-testing.md#break-glass-e2e)       | Boundary exec-script coverage (`bg_*` specs, session flow)                       |
 | [Approval workflow](../platform/approval-workflow.md)                | Shared TA + break-glass approval (`none` on shipped profiles today)              |
 | [API — break-glass](../reference/api-reference.md#break-glass)       | HTTP routes                                                                      |
 | [CLI — break-glass](../reference/cli-reference.md#break-glass)       | Commands                                                                         |
@@ -25,10 +25,10 @@ Break-glass grants **time-boxed** kube or aws credentials for work **no TA autom
 ## Before break-glass
 
 1. Valid [boundary session](../guides/operator-workflow.md#4-start-session-join-exec-and-ownership) on the **correct target** (RC vs MC — `ZOA_TARGET_TYPE` / `ZOA_SESSION.md`).
-2. **Reason** (Jira / PagerDuty) on `request`, same as `zoa run` (`ZOA_REASON` or `--reason`).
-3. Exhaust **`ZOA_ACTIONS.md`** / `zoa run` for the operation.
+2. **Reason** (Jira / PagerDuty) on `request`, same as `zoa action run` (`ZOA_REASON` or `--reason`).
+3. Exhaust **`ZOA_ACTIONS.md`** / `zoa action run` for the operation.
 
-Offline hints: `/home/sre/.claude/ZOA_BREAKGLASS_PROFILES.md` (rendered at task start like `ZOA_ACTIONS.md`). Live catalog: `zoa breakglass profiles`, `zoa breakglass describe <profile>`.
+Offline hints: `/home/sre/.claude/ZOA_BREAKGLASS_PROFILES.md` (rendered at task start like `ZOA_ACTIONS.md`). Live catalog: `zoa breakglass catalog`, `zoa breakglass describe <profile>`.
 
 ## Typical boundary session
 
@@ -40,7 +40,7 @@ All shipped profiles use **`authorization.approval: "none"`** today — the API 
 
 ```bash
 # Discovery
-zoa breakglass profiles
+zoa breakglass catalog
 zoa breakglass describe kube_write
 
 # Create grant (note request-id)
@@ -58,15 +58,15 @@ kubectl get pods -A   # or aws …
 zoa breakglass activate <request-id>
 ```
 
-| Step             | Where                   | Command                                                            |
-| ---------------- | ----------------------- | ------------------------------------------------------------------ |
-| Discover         | Boundary                | `profiles`, `describe <profile>`                                   |
-| Request          | Boundary                | `request <profile> --reason TICKET`                                |
-| Wait for approve | Boundary                | `get <id> --wait` (or `request … --wait` — same poll, no activate) |
-| Peer approve     | Laptop                  | `zoa approve <deployment>/<id>` when profile `approval` ≠ `none`   |
-| Activate         | Boundary (creator task) | `activate <id>` → stock `kubectl` / `aws`                          |
-| Refresh creds    | Boundary                | `activate <same-id>` again before cred TTL                         |
-| Forensics        | Laptop / AWS            | [Evidence](evidence.md)                                            |
+| Step             | Where                   | Command                                                          |
+| ---------------- | ----------------------- | ---------------------------------------------------------------- |
+| Discover         | Boundary                | `zoa breakglass catalog`, `zoa breakglass describe <profile>`    |
+| Request          | Boundary                | `zoa breakglass request <profile> --reason TICKET`               |
+| Wait for approve | Boundary                | `zoa breakglass get <id> --wait` (or `request … --wait`)         |
+| Peer approve     | Laptop                  | `zoa approve <deployment>/<id>` when profile `approval` ≠ `none` |
+| Activate         | Boundary (creator task) | `zoa breakglass activate <id>` → stock `kubectl` / `aws`         |
+| Refresh creds    | Boundary                | `zoa breakglass activate <same-id>` again before cred TTL        |
+| Forensics        | Laptop / AWS            | [Evidence](evidence.md)                                          |
 
 **Activate binding:** only the boundary task that created the request may activate (`creatorTaskId` match). **Target binding:** grant `target_cluster` must match the API Lambda’s `TARGET_CLUSTER` (**403 `target_mismatch`** otherwise). Request and activate on the **same** target VPC (RC grant → RC boundary; MC grant → that MC’s boundary).
 

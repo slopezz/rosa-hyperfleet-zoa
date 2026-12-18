@@ -139,7 +139,7 @@ var _ = Describe("ZOA Metrics", func() {
 				"Expected Access plane HTTP metrics (session start/list/terminate in smoke e2e)")
 		})
 
-		// Full functional only: boundary exec-script runs zoa run inside the task (Outcome=hit).
+		// Full functional only: boundary exec-script runs zoa action run inside the task (Outcome=hit).
 		It("should have identity bridge lookup metrics", Label("full"), func() {
 			skipUnlessSessionPlaneE2E()
 			query := `count(aws_zoa_identity_bridge_lookup_sum{dimension_Outcome=~"hit|miss|error"}) > 0`

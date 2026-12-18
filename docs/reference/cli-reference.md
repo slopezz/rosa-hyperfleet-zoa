@@ -30,14 +30,14 @@ The `zoa` CLI communicates with ZOA via SigV4-signed HTTPS (Access Lambda for se
 The CLI is deliberately built around **SRE muscle memory** — the patterns and conventions that operators have internalized from years of daily use of `kubectl`, `aws-cli`, and `oc`. This means:
 
 - **Familiar flags**: `-n` for namespace, `-o json` for machine output, `-A` for all-namespaces, `-v` for verbose — no learning curve
-- **Composable output**: table by default (human). For `zoa run`, piping to `jq` usually needs **`-v`** (full objects). With **`-o json`**, stdout is the execution envelope — use `jq '.output[]…'`; without **`-o json`**, stdout is TA output only (`jq '.[]…'`). See [Output formats (`-o`)](#output-formats--o) for list/get commands.
+- **Composable output**: table by default (human). For `zoa action run`, piping to `jq` usually needs **`-v`** (full objects). With **`-o json`**, stdout is the execution envelope — use `jq '.output[]…'`; without **`-o json`**, stdout is TA output only (`jq '.[]…'`). See [Output formats (`-o`)](#output-formats--o) for list/get commands.
 
 ### Output formats (`-o`)
 
-| Format                    | Role                                                                                                                                                                                            |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `table` (default), `wide` | Human columns with **uppercase headers** (`CREATED`, `SESSION ID`, `GRANT_EXPIRES`, …). Labels are chosen for terminals; they are not always identical spellings to JSON keys.                  |
-| `json`                    | **HTTP/API field names** — mostly **snake_case** on ZOA JSON (`session_id`, `request_id`, `grant_expires_at`). Use for `jq` and scripts. Applies to `session`, `runs`, `breakglass`, `audit`, … |
+| Format                    | Role                                                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `table` (default), `wide` | Human columns with **uppercase headers** (`CREATED`, `SESSION ID`, `GRANT_EXPIRES`, …). Labels are chosen for terminals; they are not always identical spellings to JSON keys.                    |
+| `json`                    | **HTTP/API field names** — mostly **snake_case** on ZOA JSON (`session_id`, `request_id`, `grant_expires_at`). Use for `jq` and scripts. Applies to `session`, `action`, `breakglass`, `audit`, … |
 
 `zoa breakglass get` without `-o json` prints the same uppercase `KEY: value` lines as other human `get` output.
 
@@ -104,10 +104,10 @@ Use your normal **Jump/Central** AWS login (same default credential chain as `aw
 
 ```bash
 # ZOA_API_URL is pre-set by the ECS task definition — no manual config
-zoa run get_resource --reason ROSAENG-1234 --resource pods
+zoa action run get_resource --reason ROSAENG-1234 --resource pods
 ```
 
-Inside the boundary, **`ZOA_API_URL`** is the **API Lambda** Function URL in the target VPC. **Trusted Actions** (`zoa run`, `runs`, `actions`, …) and **break-glass** (`zoa breakglass …`) both call that endpoint via the ECS task role (SigV4). **`ZOA_TARGET_TYPE`** (`rc` or `mc`) is set at `RunTask` for offline catalogs; the API Lambda is already scoped to this cluster. Operators do not set API URL or target type by hand. Break-glass command reference: [Break-glass](#break-glass).
+Inside the boundary, **`ZOA_API_URL`** is the **API Lambda** Function URL in the target VPC. **Trusted Actions** (`zoa action …`) and **break-glass** (`zoa breakglass …`) both call that endpoint via the ECS task role (SigV4). **`ZOA_TARGET_TYPE`** (`rc` or `mc`) is set at `RunTask` for offline catalogs; the API Lambda is already scoped to this cluster. Operators do not set API URL or target type by hand. Break-glass command reference: [Break-glass](#break-glass).
 
 ### Deployment discovery (usually no flags)
 
@@ -129,24 +129,24 @@ Do **not** use `ZOA_API_URL` for session discovery—that is the **API** plane i
 
 **Rule:** when a command exposes a **flag** for the same setting, an explicit flag **wins** over the environment variable. Env vars are defaults (especially in the boundary task); flags are overrides.
 
-| Variable          | Purpose                                                                                    | CLI flag        | Commands                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------ | --------------- | ------------------------------------------------------------------ |
-| `ZOA_API_URL`     | API Lambda Function URL (which **target VPC / EKS cluster** TAs run against)               | `--api-url`     | `zoa run`, `runs`, `get`, `audit`, … (not session/discovery)       |
-| `AWS_REGION`      | Region for SigV4 / custom endpoints                                                        | `--region`      | All commands that call AWS or the API                              |
-| `ZOA_REASON`      | Default Jira/PD reason for the session                                                     | `--reason`      | `zoa run`, `zoa session start`                                     |
-| `ZOA_TARGET_TYPE` | `rc` or `mc` for **offline** TA catalog filter (same meaning as **TYPE** in `zoa targets`) | `--target-type` | `zoa actions` (alias: `catalog`) / `zoa describe` with `--offline` |
+| Variable          | Purpose                                                                                    | CLI flag        | Commands                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------ | --------------- | ----------------------------------------------------------------------- |
+| `ZOA_API_URL`     | API Lambda Function URL (which **target VPC / EKS cluster** TAs run against)               | `--api-url`     | `zoa action …`, `zoa breakglass …`, `zoa audit` (not session/discovery) |
+| `AWS_REGION`      | Region for SigV4 / custom endpoints                                                        | `--region`      | All commands that call AWS or the API                                   |
+| `ZOA_REASON`      | Default Jira/PD reason for the session                                                     | `--reason`      | `zoa action run`, `zoa session start`                                   |
+| `ZOA_TARGET_TYPE` | `rc` or `mc` for **offline** TA catalog filter (same meaning as **TYPE** in `zoa targets`) | `--target-type` | `zoa action catalog` / `zoa action describe` with `--offline`           |
 
-**Not env-backed (flags only):** TA **parameters** on `zoa run` (`-n`, `-A`, `--resource`, `--param`, …) — there is no `ZOA_NAMESPACE`-style env; use flags or `--param`.
+**Not env-backed (flags only):** TA **parameters** on `zoa action run` (`-n`, `-A`, `--resource`, `--param`, …) — there is no `ZOA_NAMESPACE`-style env; use flags or `--param`.
 
-**Boundary-only context (set by Access on the ECS task, not run flags):** `ZOA_TARGET`, `ZOA_DEPLOYMENT`, `ZOA_SESSION_ID`, `ZOA_OPERATOR`, `ZOA_SESSION_DEADLINE`, `ZOA_SESSION_IDLE_TIMEOUT_SECONDS`, etc. These label the session in the shell and in `~/.claude/ZOA_SESSION.md`; they do **not** replace `zoa run` parameter flags. Worker **`SESSION_*`** reaper tuning is not set on the boundary task — see [session reaper](boundary/session-reaper.md). **Which cluster a TA hits** is always the API behind **`ZOA_API_URL`** (one Lambda per target VPC).
+**Boundary-only context (set by Access on the ECS task, not run flags):** `ZOA_TARGET`, `ZOA_DEPLOYMENT`, `ZOA_SESSION_ID`, `ZOA_OPERATOR`, `ZOA_SESSION_DEADLINE`, `ZOA_SESSION_IDLE_TIMEOUT_SECONDS`, etc. These label the session in the shell and in `~/.claude/ZOA_SESSION.md`; they do **not** replace `zoa action run` parameter flags. Worker **`SESSION_*`** reaper tuning is not set on the boundary task — see [session reaper](boundary/session-reaper.md). **Which cluster a TA hits** is always the API behind **`ZOA_API_URL`** (one Lambda per target VPC).
 
-**Reason resolution** (same for `zoa run` and `zoa session start`): `--reason` → `ZOA_REASON` → error if still empty. On the boundary, `ZOA_REASON` is usually set from the session ticket at task start; use `zoa run … --reason TICKET` only for a one-off override.
+**Reason resolution** (same for `zoa action run` and `zoa session start`): `--reason` → `ZOA_REASON` → error if still empty. On the boundary, `ZOA_REASON` is usually set from the session ticket at task start; use `zoa action run … --reason TICKET` only for a one-off override.
 
-**Offline catalog:** `--target-type` → `ZOA_TARGET_TYPE` → error if still unset (on a laptop with `--offline`, pass `--target-type` unless env is set). Same flags apply to **`zoa catalog`** (alias for `zoa actions`).
+**Offline catalog:** `--target-type` → `ZOA_TARGET_TYPE` → error if still unset (on a laptop with `--offline`, pass `--target-type` unless env is set). Same flags apply to **`zoa action catalog`** and **`zoa breakglass catalog`** with `--offline`.
 
 ### Global flags
 
-These apply to **every** subcommand (`session`, `run`, `runs`, `audit`, …). When a flag and an env var set the same value, the **flag wins** (see [Environment variables and precedence](#environment-variables-and-precedence) for `ZOA_API_URL`, `AWS_REGION`, `ZOA_REASON`, and `ZOA_TARGET_TYPE`).
+These apply to **every** subcommand (`session`, `action`, `breakglass`, `audit`, …). When a flag and an env var set the same value, the **flag wins** (see [Environment variables and precedence](#environment-variables-and-precedence) for `ZOA_API_URL`, `AWS_REGION`, `ZOA_REASON`, and `ZOA_TARGET_TYPE`).
 
 | Flag                   | Short | Env var       | Description                                                                                                                   |
 | ---------------------- | ----- | ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -175,6 +175,7 @@ These apply to **every** subcommand (`session`, `run`, `runs`, `audit`, …). Wh
 | `session join <deployment/session-id>`      | Join an existing session via ECS Exec (**`--exec-script`** for non-interactive script)                                                      |
 | `session terminate <deployment/session-id>` | Terminate a session (stops ECS task if running)                                                                                             |
 | `session list <deployment>`                 | List your sessions (last 24h by default)                                                                                                    |
+| `session get <deployment/session-id>`       | Get one session by compound ID                                                                                                              |
 | `session history <deployment>`              | Session history across all operators (audit view)                                                                                           |
 
 **Session start:** Access runs the boundary task on start; default CLI flow then joins and opens ECS Exec. **`--no-connect`** (or **`-o json`**) provisions the task and prints session metadata without Exec. **`--exec-script`** provisions, joins, runs a script via Exec, and exits — same audit path as interactive join (see exec-script paragraph below). Use **`zoa session join`** to attach later when you used **`--no-connect`**.
@@ -192,28 +193,31 @@ These apply to **every** subcommand (`session`, `run`, `runs`, `audit`, …). Wh
 
 ### Trusted Actions (boundary — API Lambda via `ZOA_API_URL`)
 
-| Command             | Description                                                |
-| ------------------- | ---------------------------------------------------------- |
-| `run <action>`      | Execute a Trusted Action                                   |
-| `runs`              | List recent executions                                     |
-| `get <id>`          | Get execution details                                      |
-| `output <id>`       | Show execution output                                      |
-| `logs <id>`         | Show execution logs                                        |
-| `download <id>`     | Download output to a local file                            |
-| `actions`           | List all available Trusted Actions (`catalog` is an alias) |
-| `describe <action>` | Show TA details (params, scope, timeout)                   |
-| `audit`             | View audit trail                                           |
+Parent command: **`zoa action`**.
+
+| Command                    | Description                                           |
+| -------------------------- | ----------------------------------------------------- |
+| `action catalog`           | List available Trusted Actions (`--offline`, filters) |
+| `action describe <action>` | Show TA details (params, scope, timeout)              |
+| `action run <action>`      | Execute a Trusted Action                              |
+| `action list`              | Your executions (`mine=true`; not audited)            |
+| `action history`           | Fleet-wide executions (audited)                       |
+| `action get <id>`          | Get execution details                                 |
+| `action output <id>`       | Show execution output                                 |
+| `action logs <id>`         | Show execution logs                                   |
+| `action download <id>`     | Download output to a local file                       |
+| `audit`                    | View audit trail (top-level; not under `action`)      |
 
 <a id="break-glass"></a>
 
 ### Break-glass (boundary — API Lambda via `ZOA_API_URL`)
 
-Prefer **`zoa run`** first. Break-glass is for operations no TA covers yet; every use should drive a follow-up TA ([break-glass/README.md](break-glass/README.md)).
+Prefer **`zoa action run`** first. Break-glass is for operations no TA covers yet; every use should drive a follow-up TA ([break-glass/README.md](break-glass/README.md)).
 
 | Command                                          | Description                                                                                                                                                                               |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `breakglass profiles [--offline]`                | List profiles (`--scope`, `--type`; `--offline` = embedded catalog)                                                                                                                       |
-| `breakglass describe <profile>`                  | Profile details (RBAC / IAM notes; like `zoa describe <action>`)                                                                                                                          |
+| `breakglass catalog [--offline]`                 | List profiles (`--scope`, `--type`; `--offline` = embedded catalog)                                                                                                                       |
+| `breakglass describe <profile>`                  | Profile details (RBAC / IAM notes; like `zoa action describe <action>`)                                                                                                                   |
 | `breakglass request <profile> --reason <ticket>` | Create request (`ZOA_REASON` default; auto-approve when catalog `approval: none`)                                                                                                         |
 | `breakglass list`                                | Your requests (`mine=true`; not audited). **REQUEST_EXPIRES** / **GRANT_EXPIRES** columns. Default = **all targets** (RC+MC); use **`-t` / `--target`** on MC sessions to narrow the view |
 | `breakglass history`                             | All operators (audited); same filters as `list` plus `--operator`                                                                                                                         |
@@ -226,19 +230,19 @@ Prefer **`zoa run`** first. Break-glass is for operations no TA covers yet; ever
 
 ```bash
 # Trusted Actions — offline (laptop: pass --target-type rc|mc if env unset)
-zoa actions --offline --target-type rc
-zoa actions --offline -o markdown
-zoa describe get_resource --offline --target-type rc
+zoa action catalog --offline --target-type rc
+zoa action catalog --offline -o markdown
+zoa action describe get_resource --offline --target-type rc
 
 # Break-glass profiles — same offline rules
-zoa breakglass profiles --offline
-zoa breakglass profiles --offline -o markdown
+zoa breakglass catalog --offline
+zoa breakglass catalog --offline -o markdown
 zoa breakglass describe kube_read --offline
 ```
 
-Break-glass `profiles` / `describe` also enter offline mode when **`ZOA_API_URL` is empty** (same pattern as using `--offline` explicitly).
+Break-glass `catalog` / `describe` also enter offline mode when **`ZOA_API_URL` is empty** (same pattern as using `--offline` explicitly).
 
-The **live API** (`zoa actions`, `zoa breakglass profiles` without `--offline`) is authoritative when the boundary is connected — offline output is for disconnected use, agents, and task-start markdown.
+The **live API** (`zoa action catalog`, `zoa breakglass catalog` without `--offline`) is authoritative when the boundary is connected — offline output is for disconnected use, agents, and task-start markdown.
 
 ### General
 
@@ -267,11 +271,15 @@ zoa session list us-east-1
 zoa session list us-east-1 --status active
 zoa session list us-east-1 -t regional
 
+# Get one session
+zoa session get us-east-1/1989937d-0889-485d-b64e-facee9e0150d
+zoa session get us-east-1/1989937d-0889-485d-b64e-facee9e0150d -o json
+
 # Re-join an existing session
 zoa session join us-east-1/1989937d-0889-485d-b64e-facee9e0150d
 
 # One-shot automation: provision, join, and run a script (no interactive shell)
-zoa session start us-east-1 regional --reason ROSAENG-1234 --exec-script 'zoa actions | head -1'
+zoa session start us-east-1 regional --reason ROSAENG-1234 --exec-script 'zoa action catalog | head -1'
 
 # Attach later and run a script on an existing session
 zoa session join us-east-1/1989937d-0889-485d-b64e-facee9e0150d --exec-script 'test -f /home/sre/.claude/ZOA_SESSION.md'
@@ -292,50 +300,52 @@ DR flags (`--deployments-region`, `--access-url`, `--invoker-role-arn`): see [ZO
 
 ```bash
 # Discover
-zoa actions
-zoa describe get_resource
+zoa action catalog
+zoa action describe get_resource
 
 # Read resources (sync, default)
-zoa run get_resource --reason ROSAENG-1234 --namespace kube-system --resource pods
-zoa run get_resource --reason ROSAENG-1234 --resource nodes
-zoa run get_resource --reason ROSAENG-1234 --namespace cert-manager --resource deployments
+zoa action run get_resource --reason ROSAENG-1234 --namespace kube-system --resource pods
+zoa action run get_resource --reason ROSAENG-1234 --resource nodes
+zoa action run get_resource --reason ROSAENG-1234 --namespace cert-manager --resource deployments
 
 # Read with verbose output (full API objects)
-zoa run get_resource --reason ROSAENG-1234 --resource pods -A --verbose
+zoa action run get_resource --reason ROSAENG-1234 --resource pods -A --verbose
 
 # AWS API reads
-zoa run list_eks_clusters --reason ROSAENG-1234
-zoa run describe_eks_cluster --reason ROSAENG-1234 --name my-cluster
+zoa action run list_eks_clusters --reason ROSAENG-1234
+zoa action run describe_eks_cluster --reason ROSAENG-1234 --name my-cluster
 
 # Write actions (have cooldown)
-zoa run delete_pod --reason ROSAENG-1234 --namespace grafana --name grafana-abc123
-zoa run rollout_restart --reason ROSAENG-1234 --namespace cert-manager --resource deployment --name cert-manager
+zoa action run delete_pod --reason ROSAENG-1234 --namespace grafana --name grafana-abc123
+zoa action run rollout_restart --reason ROSAENG-1234 --namespace cert-manager --resource deployment --name cert-manager
 
 # Dry-run a write action (executes the read preview)
-zoa run delete_pod --reason ROSAENG-1234 --namespace grafana --name grafana-abc123 --dry-run
+zoa action run delete_pod --reason ROSAENG-1234 --namespace grafana --name grafana-abc123 --dry-run
 
 # Force (bypass cooldown)
-zoa run delete_pod --reason ROSAENG-1234 --namespace grafana --name grafana-abc123 --force
+zoa action run delete_pod --reason ROSAENG-1234 --namespace grafana --name grafana-abc123 --force
 
 # Async execution (for longer-running operations)
-zoa run get_resource --reason ROSAENG-1234 --namespace kube-system --resource pods --async
-zoa run get_resource --reason ROSAENG-1234 --namespace kube-system --resource pods --async --wait
+zoa action run get_resource --reason ROSAENG-1234 --namespace kube-system --resource pods --async
+zoa action run get_resource --reason ROSAENG-1234 --namespace kube-system --resource pods --async --wait
 
 # View results
-zoa runs --limit 10
-zoa runs -o wide              # Full details: dispatched/completed timestamps, log bytes
-zoa runs --since 7d           # Last 7 days
-zoa runs --since 2026-08-20 --until 2026-08-25  # Date range
-zoa get <exec-id> --include-output
-zoa output <exec-id>
-zoa logs <exec-id>
-zoa download <exec-id>
-zoa download <exec-id> -f /tmp/output.json
+zoa action list --limit 10
+zoa action list --since 7d --status failed
+zoa action history --limit 10
+zoa action history -o wide              # Full details: dispatched/completed timestamps, log bytes
+zoa action history --since 7d           # Last 7 days
+zoa action history --since 2026-08-20 --until 2026-08-25  # Date range
+zoa action get <exec-id> --include-output
+zoa action output <exec-id>
+zoa action logs <exec-id>
+zoa action download <exec-id>
+zoa action download <exec-id> -f /tmp/output.json
 
 # JSON output (for piping)
-zoa runs -o json
-zoa get <exec-id> -o json
-# Execution JSON includes session_id only after a boundary-task identity bridge hit; direct zoa run from an allowed invoker omits it.
+zoa action history -o json
+zoa action get <exec-id> -o json
+# Execution JSON includes session_id only after a boundary-task identity bridge hit; direct zoa action run from an allowed invoker omits it.
 
 # Audit (unified trail: TA runs, session_*, and API meta reads)
 zoa audit --limit 20
@@ -350,11 +360,11 @@ zoa audit --since 2026-08-01 --until 2026-08-15
 
 ```bash
 # Last resort after checking the catalog (same boundary session as the incident)
-zoa actions
-zoa describe get_resource
+zoa action catalog
+zoa action describe get_resource
 # If no registered TA covers the operation, use break-glass (see break-glass/README.md).
 
-zoa breakglass profiles
+zoa breakglass catalog
 zoa breakglass describe kube_write
 zoa breakglass request kube_write --reason ROSAENG-1234
 zoa breakglass get <request-id> --wait
@@ -373,7 +383,7 @@ zoa approve us-east-1/<request-id> --comment "INC verified"
 
 ## Special actions
 
-Focused guides for Trusted Actions that need extra context beyond `zoa describe`.
+Focused guides for Trusted Actions that need extra context beyond `zoa action describe`.
 
 ### Seaplane DB actions
 
@@ -385,28 +395,28 @@ By default the output is a kubectl-style summary table (NAMESPACE, NAME, VERSION
 
 ```bash
 # Discover which resource types exist (with object counts). Run this first.
-zoa run list_db_gvks --reason ROSAENG-1234
+zoa action run list_db_gvks --reason ROSAENG-1234
 
 # List all objects of a type across every namespace
-zoa run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -A
+zoa action run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -A
 
 # List a type within a single hosted-cluster namespace
-zoa run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/NodePool -n cluster-38ae9f84-aa1f-48bd-89e8-2d4611404fa1
+zoa action run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/NodePool -n cluster-38ae9f84-aa1f-48bd-89e8-2d4611404fa1
 
 # Get a namespaced resource by name (returns the single resource)
-zoa run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -n cluster-38ae9f84-aa1f-48bd-89e8-2d4611404fa1 --name jaime1
+zoa action run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -n cluster-38ae9f84-aa1f-48bd-89e8-2d4611404fa1 --name jaime1
 
 # Get the cluster-scoped ManagementCluster by name (no namespace)
-zoa run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/ManagementCluster --name mc-01
+zoa action run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/ManagementCluster --name mc-01
 
 # Full objects (spec/status/metadata) instead of the summary table
-zoa run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -A -v
+zoa action run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -A -v
 
 # Pipe full objects into jq (needs -v for spec/status to exist; -o json wraps output, so index .output[].spec)
-zoa run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -A -v -o json | jq '.output[].spec'
+zoa action run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -A -v -o json | jq '.output[].spec'
 
 # Same, without -o json (needs -v for spec/status to exist; output is the bare array, so index .[].spec)
-zoa run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -A -v | jq '.[].spec'
+zoa action run get_db_resource --reason ROSAENG-1234 --param gvk=hyperfleet.io/v1alpha1/Cluster -A -v | jq '.[].spec'
 ```
 
 **Notes:**
@@ -457,11 +467,15 @@ When wrapping the CLI from Go (or any test harness), capture **combined stdout+s
 
 | Flag       | Short | Description                                                                            |
 | ---------- | ----- | -------------------------------------------------------------------------------------- |
-| `--status` |       | Filter by status (`creating`, `active`, `terminated`, `failed`, `all`; default: `all`) |
+| `--status` |       | Filter by status (`creating`, `active`, `terminated`, `failed`)                      |
 | `--target` | `-t`  | Filter by target cluster                                                               |
 | `--since`  |       | Start of time window (default: `24h`). See [Time Formats](#time-formats).              |
 | `--until`  |       | End of time window (default: now). See [Time Formats](#time-formats).                  |
 | `--limit`  |       | Max results (max 200, default 50)                                                      |
+
+#### `session get`
+
+Compound ID: `<deployment>/<session-uuid>` (same form as `session join` / `session terminate`). Uses the Access API.
 
 #### `session history`
 
@@ -484,20 +498,18 @@ When wrapping the CLI from Go (or any test harness), capture **combined stdout+s
 
 ### Trusted Actions (API Lambda)
 
-#### `actions` / `describe`
+#### `action catalog` / `action describe`
 
 | Flag            | Description                                                                                     |
 | --------------- | ----------------------------------------------------------------------------------------------- |
 | `--offline`     | Use the action registry embedded in this CLI build (no API call)                                |
 | `--target-type` | Target type: `rc` or `mc` (env: `ZOA_TARGET_TYPE`; required with `--offline` unless env is set) |
 
-**Output formats** for `actions`: `table` (default), `json`, `markdown` (offline only — full catalog for Claude Code / docs).
+**Output formats** for `action catalog`: `table` (default), `json`, `markdown` (offline only — full catalog for Claude Code / docs).
 
-**Alias:** `zoa catalog` is an alias for `zoa actions`.
+#### `zoa action run` — TA parameters
 
-#### `zoa run` — TA parameters
-
-Trusted Actions declare **parameters** in code (see `zoa describe <action>`). On `zoa run`, you pass them in two ways:
+Trusted Actions declare **parameters** in code (see `zoa action describe <action>`). On `zoa action run`, you pass them in two ways:
 
 #### Shared parameter flags (kubectl-style)
 
@@ -521,7 +533,7 @@ Use these when the TA accepts the matching parameter — they are equivalent to 
 Any TA parameter can be set with **`--param key=value`**. Repeat the flag for multiple keys:
 
 ```bash
-zoa run get_db_resource --reason ROSAENG-1234 \
+zoa action run get_db_resource --reason ROSAENG-1234 \
   --param gvk=hyperfleet.io/v1alpha1/Cluster -n cluster-38ae9f84-aa1f-48bd-89e8-2d4611404fa1
 ```
 
@@ -529,9 +541,9 @@ Parameters that have **no** dedicated flag (for example `gvk` on `get_db_resourc
 
 **Precedence:** if the same API key is set by both a shared flag and `--param`, the **shared flag wins** (`-n` beats `--param namespace=…`).
 
-**Discovery:** `zoa describe <action>` lists every parameter, which ones have a shared flag, and the API key name to use in `--param`.
+**Discovery:** `zoa action describe <action>` lists every parameter, which ones have a shared flag, and the API key name to use in `--param`.
 
-#### `run`
+#### `action run`
 
 | Flag                   | Short | Description                                                                                                                                            |
 | ---------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -564,33 +576,33 @@ Parameters that have **no** dedicated flag (for example `gvk` on `get_db_resourc
 | `mc`       | Management cluster platform: platform namespaces (e.g. kube-applier, hypershift), nodes, storage, Karpenter CRs           |
 | `rc`       | Regional cluster platform: platform namespaces (e.g. platform-api), Seaplane CRs, nodes, storage, Karpenter CRs           |
 
-Read-only. Produces `output.tar.gz` (`zoa download`). Mode is async (see MODE column); use `--wait` to block.
+Read-only. Produces `output.tar.gz` (`zoa action download`). Mode is async (see MODE column); use `--wait` to block.
 
 ```bash
 # MC platform
-zoa run must_gather --reason ROSAENG-1234 --gather mc --wait
+zoa action run must_gather --reason ROSAENG-1234 --gather mc --wait
 
 # RC platform
-zoa run must_gather --reason ROSAENG-1234 --gather rc --wait
+zoa action run must_gather --reason ROSAENG-1234 --gather rc --wait
 
 # Hosted cluster (MC ZOA only)
-zoa run must_gather --reason ROSAENG-1234 --gather hcp --cluster-id <uuid> --wait
+zoa action run must_gather --reason ROSAENG-1234 --gather hcp --cluster-id <uuid> --wait
 
-zoa describe must_gather   # full parameter reference
-zoa download <exec-id> -f /tmp/must-gather.tar.gz
+zoa action describe must_gather   # full parameter reference
+zoa action download <exec-id> -f /tmp/must-gather.tar.gz
 ```
 
-Use `zoa describe must_gather` for parameters such as `extra_namespaces` and `skip_must_gather_image` (pass via `--param` unless a shared flag exists). For kube reads, prefer `-n`, `-A`, `--resource`, `--name`, `-l`, `-v` where applicable.
+Use `zoa action describe must_gather` for parameters such as `extra_namespaces` and `skip_must_gather_image` (pass via `--param` unless a shared flag exists). For kube reads, prefer `-n`, `-A`, `--resource`, `--name`, `-l`, `-v` where applicable.
 
-#### `runs`
+#### `action list` / `action history`
 
-All filters are combinable:
+`list` sends **`mine=true`** (your executions; not audited). `history` is the fleet-wide audit view (same filters plus **`--operator`** on `history` only). Shared flags:
 
 | Flag               | Short | Description                                                                        |
 | ------------------ | ----- | ---------------------------------------------------------------------------------- |
 | `--status`         |       | Filter by status (dispatched, succeeded, failed, timed_out)                        |
 | `--action`         |       | Filter by action name                                                              |
-| `--operator`       |       | Filter by operator                                                                 |
+| `--operator`       |       | Filter by operator (**`action history` only**)                                     |
 | `--target`         | `-t`  | Filter by target cluster                                                           |
 | `--scope`          |       | Filter by credential scope (`kube`, `aws`)                                         |
 | `--type`           |       | Filter by type (read, write)                                                       |
@@ -600,7 +612,7 @@ All filters are combinable:
 | `--dry-run`        |       | Show only dry-run executions                                                       |
 | `--limit`          |       | Max results (max 100, default 20)                                                  |
 
-#### `get` (execution)
+#### `action get` (execution)
 
 | Flag                   | Description                                                        |
 | ---------------------- | ------------------------------------------------------------------ |
@@ -624,11 +636,15 @@ All filters are combinable:
 | `--until`    |       | Show entries before this point. See [Time Formats](#time-formats).                 |
 | `--limit`    |       | Max results (max 200, default 50)                                                  |
 
-**ACTION column:** Trusted Action runs use the **TA name** (`get_db_resource`, …). Session lifecycle uses **`session_*`** (`session_start`, `session_join`, `session_history`, …). Boundary **meta** API reads use reserved names: `runs_list` (`zoa runs`), `run_get` (`zoa get`), `run_output` / `run_logs` (artifacts), `audit_query` (`zoa audit`). Catalog reads (`zoa actions`, `zoa describe`, laptop `zoa targets`, `zoa session list` with `mine=true`) are **not** audited (no row).
+**ACTION column:** Trusted Action runs use the **TA name** (`get_db_resource`, …). Session lifecycle uses **`session_*`** (`session_start`, `session_join`, `session_history`, …). Boundary **meta** API reads use reserved names: `runs_list` (`zoa action history`), `run_get` (`zoa action get`), `run_output` / `run_logs` (artifacts), `audit_query` (`zoa audit`). Self-service reads (`zoa action catalog`, `zoa action describe`, `zoa action list`, laptop `zoa targets`, `zoa session list`, `zoa session get`) are **not** audited (no row).
 
 Default table **PATH** omits `/api/v0/` and shows the route family (`trusted-actions/...`, `sessions/...`, `audit`); `-o json` includes the full stored path. See [API reference — audit action values](reference/api-reference.md#audit-action-values).
 
-#### `download`
+#### `action output` / `action logs` / `action download`
+
+`output` and `logs` stream artifact bodies to stdout. `download` writes to a file:
+
+#### `action download`
 
 | Flag         | Short | Description                                                 |
 | ------------ | ----- | ----------------------------------------------------------- |
@@ -637,9 +653,9 @@ Default table **PATH** omits `/api/v0/` and shows the route family (`trusted-act
 
 ### Break-glass (API Lambda)
 
-#### `breakglass profiles` / `describe`
+#### `breakglass catalog` / `describe`
 
-Same catalog flags as `actions` / `describe` for offline mode (`--offline`, `--target-type` / `ZOA_TARGET_TYPE`). Live API uses boundary-injected target type automatically.
+Same catalog flags as `action catalog` / `action describe` for offline mode (`--offline`, `--target-type` / `ZOA_TARGET_TYPE`). Live API uses boundary-injected target type automatically.
 
 | Flag            | Description                                        |
 | --------------- | -------------------------------------------------- |
@@ -708,19 +724,19 @@ Both `--since` and `--until` accept the same flexible formats:
 
 ```bash
 # Last 24 hours (default)
-zoa runs
+zoa action history
 
 # Last 7 days
-zoa runs --since 7d
+zoa action history --since 7d
 
 # Specific day range (inclusive)
-zoa runs --since 2026-08-20 --until 2026-08-25
+zoa action history --since 2026-08-20 --until 2026-08-25
 
 # Since a specific timestamp
-zoa runs --since 2026-08-25T09:00:00Z
+zoa action history --since 2026-08-25T09:00:00Z
 
 # Time window: between 2 hours ago and 30 minutes ago
-zoa runs --since 2h --until 30m
+zoa action history --since 2h --until 30m
 
 # Same filters work on audit
 zoa audit --since 7d --target my-cluster

@@ -699,6 +699,35 @@ func TestAccessHandler_WhenSessionList_ItShouldReturnSessions(t *testing.T) {
 	}
 }
 
+func TestAccessHandler_WhenSessionGetExists_ItShouldReturnSession(t *testing.T) {
+	sessions := &mockSessionStoreAccess{
+		sessions: []*store.Session{
+			{SessionID: "sess-abc", Operator: "slopezma", TargetCluster: "regional", Status: store.SessionStatusActive},
+		},
+	}
+	h := testAccessHandler(sessions, &mockTargetStoreAccess{})
+
+	rr := doAccessRequest(h, "GET", "/api/v0/sessions/sess-abc", nil, accessHeaders())
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var got store.Session
+	if err := json.NewDecoder(rr.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.SessionID != "sess-abc" {
+		t.Errorf("expected sess-abc, got %q", got.SessionID)
+	}
+}
+
+func TestAccessHandler_WhenSessionGetMissing_ItShouldReturn404(t *testing.T) {
+	h := testAccessHandler(&mockSessionStoreAccess{}, &mockTargetStoreAccess{})
+	rr := doAccessRequest(h, "GET", "/api/v0/sessions/missing", nil, accessHeaders())
+	if rr.Code != http.StatusNotFound {
+		t.Errorf("expected 404, got %d: %s", rr.Code, rr.Body.String())
+	}
+}
+
 func TestAccessHandler_WhenSessionListMineWithOperatorParam_ItShouldReturn400(t *testing.T) {
 	h := testAccessHandler(&mockSessionStoreAccess{}, &mockTargetStoreAccess{})
 

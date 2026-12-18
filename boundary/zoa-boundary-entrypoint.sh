@@ -72,7 +72,7 @@ write_zoa_session_md() {
     echo ""
     echo "Trusted Actions catalog: \`$(zoa_actions_catalog_path)\` (offline render from embedded CLI registry; live API is authoritative when connected)."
     echo "Break-glass profile catalog: \`$(zoa_breakglass_profiles_catalog_path)\` (offline render from embedded CLI registry; live API is authoritative when connected)."
-    echo "Live details: \`zoa describe <action>\` · Offline: \`zoa actions --offline\` · \`zoa breakglass describe <profile>\` · Offline: \`zoa breakglass profiles --offline\` · See CLAUDE.md"
+    echo "Live details: \`zoa action describe <action>\` · Offline: \`zoa action catalog --offline\` · \`zoa breakglass describe <profile>\` · Offline: \`zoa breakglass catalog --offline\` · See CLAUDE.md"
   } > "$(zoa_session_md_path)"
 }
 
@@ -86,8 +86,8 @@ install_actions_catalog() {
     exit 1
   fi
 
-  if ! zoa actions --offline -o markdown >"${catalog_path}"; then
-    echo "FATAL: zoa actions --offline -o markdown failed" >&2
+  if ! zoa action catalog --offline -o markdown >"${catalog_path}"; then
+    echo "FATAL: zoa action catalog --offline -o markdown failed" >&2
     exit 1
   fi
 }
@@ -102,8 +102,8 @@ install_breakglass_profiles_catalog() {
     exit 1
   fi
 
-  if ! zoa breakglass profiles --offline -o markdown >"${catalog_path}"; then
-    echo "FATAL: zoa breakglass profiles --offline -o markdown failed" >&2
+  if ! zoa breakglass catalog --offline -o markdown >"${catalog_path}"; then
+    echo "FATAL: zoa breakglass catalog --offline -o markdown failed" >&2
     exit 1
   fi
 }

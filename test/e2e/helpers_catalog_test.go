@@ -11,9 +11,9 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-// assertActionDescribe checks zoa describe <action> against the live API catalog.
+// assertActionDescribe checks zoa action describe <action> against the live API catalog.
 func assertActionDescribe(tgt target, action string) {
-	out, err := runZoa(tgt, "describe", action, "-o", "json")
+	out, err := runZoa(tgt, "action", "describe", action, "-o", "json")
 	Expect(err).NotTo(HaveOccurred(), out)
 
 	jsonStr := extractJSON(out)

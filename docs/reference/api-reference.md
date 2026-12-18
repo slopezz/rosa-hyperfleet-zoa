@@ -61,7 +61,7 @@ Served by the Access Lambda (`HANDLER_MODE=access`) in the RC account (no VPC at
 | ------ | ----------------- | ----------------------------------------- |
 | `GET`  | `/api/v0/targets` | List targets (RC + MC) for the deployment |
 
-`GET /targets` is not written to the audit trail (read-only discovery, same class as `zoa actions` / `zoa describe` on the API Lambda).
+`GET /targets` is not written to the audit trail (read-only discovery, same class as `zoa action catalog` / `zoa action describe` on the API Lambda).
 
 ### Sessions
 
@@ -180,7 +180,20 @@ List sessions. Used by both `zoa session list` (own sessions) and `zoa session h
 }
 ```
 
-**Audit:** cross-operator queries (no `mine=true`) are recorded as `session_history`. Own-session list is not audited.
+**Audit:** cross-operator queries (no `mine=true`) are recorded as `session_history`. Own-session list and single-session get are not audited.
+
+---
+
+## GET /api/v0/sessions/{id}
+
+Get one session by UUID. Used by `zoa session get <deployment>/<session-id>` (Access Lambda resolves deployment for autodiscovery; the path uses the raw session id).
+
+### Error Responses
+
+| Code | Reason           | Description        |
+| ---- | ---------------- | ------------------ |
+| 404  | `not_found`      | Session not found  |
+| 500  | `internal_error` | Store read failure |
 
 ---
 
@@ -330,30 +343,32 @@ Query the audit trail. The store holds TA executions (API Lambda), session opera
 
 The `action` field is a **stable event type** for filtering (`zoa audit --action …`). It is not the HTTP path. High-volume **read-only catalog** calls are intentionally **not** audited (no row, no `action`).
 
-| Audited? | Plane  | HTTP                                             | CLI                                   | `action` value                                |
-| -------- | ------ | ------------------------------------------------ | ------------------------------------- | --------------------------------------------- |
-| Yes      | Access | `POST …/sessions/start`                          | `zoa session start`                   | `session_start`                               |
-| Yes      | Access | `POST …/sessions/join/{id}`                      | `zoa session join`                    | `session_join`                                |
-| Yes      | Access | `POST …/sessions/terminate/{id}`                 | `zoa session terminate`               | `session_terminate`                           |
-| Yes      | Access | `POST …/sessions/exec-attached/{id}`             | (CLI after Exec attach)               | `session_exec_attached`                       |
-| Yes      | Access | `GET …/sessions` (no `mine=true`)                | `zoa session history`                 | `session_history`                             |
-| No       | Access | `GET …/sessions?mine=true`                       | `zoa session list`                    | — (self-service; avoid noise)                 |
-| No       | Access | `GET …/targets`                                  | `zoa targets`                         | — (read-only catalog)                         |
-| No       | Access | `GET /health`, `GET /version`                    | —                                     | —                                             |
-| Yes      | API    | `POST …/trusted-actions/{ta}/run`                | `zoa run`                             | **TA registry name** (e.g. `get_db_resource`) |
-| Yes      | API    | `GET …/trusted-actions/runs`                     | `zoa runs`                            | `runs_list`                                   |
-| Yes      | API    | `GET …/trusted-actions/runs/{id}`                | `zoa get`                             | `run_get`                                     |
-| Yes      | API    | `GET …/runs/{id}/output`                         | `zoa output`, `zoa download`          | `run_output`                                  |
-| Yes      | API    | `GET …/runs/{id}/logs`                           | `zoa logs`                            | `run_logs`                                    |
-| Yes      | API    | `GET /api/v0/audit`                              | `zoa audit`                           | `audit_query`                                 |
-| No       | API    | `GET …/trusted-actions`                          | `zoa actions`                         | — (read-only catalog)                         |
-| No       | API    | `GET …/trusted-actions/{action}`                 | `zoa describe`                        | — (read-only catalog)                         |
-| No       | API    | `GET /health`, `GET /version`                    | —                                     | —                                             |
-| Yes      | API    | `POST …/breakglass/requests`                     | `zoa breakglass request`              | `breakglass_request`                          |
-| Yes      | API    | `POST …/breakglass/requests/{id}/activate`       | `zoa breakglass activate`             | `breakglass_activate`                         |
-| Yes      | API    | `GET …/breakglass/requests` (no `mine=true`)     | `zoa breakglass history`              | `breakglass_history`                          |
-| No       | API    | `GET …/breakglass/requests?mine=true`            | `zoa breakglass list`                 | — (self-service)                              |
-| No       | API    | `GET …/breakglass/profiles`, `…/profiles/{name}` | `zoa breakglass profiles`, `describe` | — (read-only catalog)                         |
+| Audited? | Plane  | HTTP                                             | CLI                                        | `action` value                                |
+| -------- | ------ | ------------------------------------------------ | ------------------------------------------ | --------------------------------------------- |
+| Yes      | Access | `POST …/sessions/start`                          | `zoa session start`                        | `session_start`                               |
+| Yes      | Access | `POST …/sessions/join/{id}`                      | `zoa session join`                         | `session_join`                                |
+| Yes      | Access | `POST …/sessions/terminate/{id}`                 | `zoa session terminate`                    | `session_terminate`                           |
+| Yes      | Access | `POST …/sessions/exec-attached/{id}`             | (CLI after Exec attach)                    | `session_exec_attached`                       |
+| Yes      | Access | `GET …/sessions` (no `mine=true`)                | `zoa session history`                      | `session_history`                             |
+| No       | Access | `GET …/sessions?mine=true`                       | `zoa session list`                         | — (self-service; avoid noise)                 |
+| No       | Access | `GET …/sessions/{id}`                            | `zoa session get`                          | — (self-service)                              |
+| No       | Access | `GET …/targets`                                  | `zoa targets`                              | — (read-only catalog)                         |
+| No       | Access | `GET /health`, `GET /version`                    | —                                          | —                                             |
+| Yes      | API    | `POST …/trusted-actions/{ta}/run`                | `zoa action run`                           | **TA registry name** (e.g. `get_db_resource`) |
+| Yes      | API    | `GET …/trusted-actions/runs` (no `mine=true`)    | `zoa action history`                       | `runs_list`                                   |
+| No       | API    | `GET …/trusted-actions/runs?mine=true`           | `zoa action list`                          | — (self-service)                              |
+| Yes      | API    | `GET …/trusted-actions/runs/{id}`                | `zoa action get`                           | `run_get`                                     |
+| Yes      | API    | `GET …/runs/{id}/output`                         | `zoa action output`, `zoa action download` | `run_output`                                  |
+| Yes      | API    | `GET …/runs/{id}/logs`                           | `zoa action logs`                          | `run_logs`                                    |
+| Yes      | API    | `GET /api/v0/audit`                              | `zoa audit`                                | `audit_query`                                 |
+| No       | API    | `GET …/trusted-actions`                          | `zoa action catalog`                       | — (read-only catalog)                         |
+| No       | API    | `GET …/trusted-actions/{action}`                 | `zoa action describe`                      | — (read-only catalog)                         |
+| No       | API    | `GET /health`, `GET /version`                    | —                                          | —                                             |
+| Yes      | API    | `POST …/breakglass/requests`                     | `zoa breakglass request`                   | `breakglass_request`                          |
+| Yes      | API    | `POST …/breakglass/requests/{id}/activate`       | `zoa breakglass activate`                  | `breakglass_activate`                         |
+| Yes      | API    | `GET …/breakglass/requests` (no `mine=true`)     | `zoa breakglass history`                   | `breakglass_history`                          |
+| No       | API    | `GET …/breakglass/requests?mine=true`            | `zoa breakglass list`                      | — (self-service)                              |
+| No       | API    | `GET …/breakglass/profiles`, `…/profiles/{name}` | `zoa breakglass catalog`, `describe`       | — (read-only catalog)                         |
 
 **Families:** `session_*` = Access session plane; TA name = Trusted Action dispatch; `runs_*` / `run_*` = execution reads; `breakglass_*` = break-glass lifecycle; `audit_query` = querying the audit index itself.
 
@@ -381,7 +396,7 @@ The `action` field is a **stable event type** for filtering (`zoa audit --action
 
 ## POST /api/v0/trusted-actions/{action}/run
 
-Execute a Trusted Action. Called from inside the boundary via `zoa run`.
+Execute a Trusted Action. Called from inside the boundary via `zoa action run`.
 
 ### Request Body
 
@@ -489,15 +504,24 @@ Get execution details.
 
 ## GET /api/v0/trusted-actions/runs
 
-List executions with optional filters.
+List executions with optional filters. **`mine=true`** scopes to the authenticated operator (`zoa action list`; not audited). Without `mine`, cross-operator history (`zoa action history`; audited as `runs_list`).
 
 ### Query Parameters
 
-| Param    | Type   | Description              |
-| -------- | ------ | ------------------------ |
-| `status` | string | Filter by status         |
-| `action` | string | Filter by action name    |
-| `limit`  | int    | Max results (default 50) |
+| Param             | Type   | Description                                                    |
+| ----------------- | ------ | -------------------------------------------------------------- |
+| `mine`            | string | `true` for caller's executions only (`zoa action list`)        |
+| `operator`        | string | Filter operator (**history** only; forbidden with `mine=true`) |
+| `status`          | string | Filter by status                                               |
+| `action`          | string | Filter by action name                                          |
+| `target`          | string | Filter by target cluster                                       |
+| `scope`           | string | `kube` or `aws`                                                |
+| `type`            | string | `read` or `write`                                              |
+| `execution_mode`  | string | `sync` or `async`                                              |
+| `dry_run`         | string | `true` — dry-run executions only                               |
+| `force`           | string | `true` — forced executions only                                |
+| `since` / `until` | string | Time window (duration, date, or RFC3339; same as session list) |
+| `limit`           | int    | Max results (default 50, max 100)                              |
 
 ---
 
@@ -505,7 +529,7 @@ List executions with optional filters.
 
 Stream the execution's output artifact from S3. Returns raw JSON.
 
-Used by `zoa output <id>` and `zoa download <id>`.
+Used by `zoa action output <id>` and `zoa action download <id>`.
 
 ---
 
@@ -513,7 +537,7 @@ Used by `zoa output <id>` and `zoa download <id>`.
 
 Stream the execution's log artifact from S3. Returns plain text.
 
-Used by `zoa logs <id>`.
+Used by `zoa action logs <id>`.
 
 ---
 

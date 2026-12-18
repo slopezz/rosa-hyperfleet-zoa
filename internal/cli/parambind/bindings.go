@@ -6,7 +6,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// RunTAParams holds zoa run flags that map to Trusted Action API parameter keys.
+// RunTAParams holds zoa action run flags that map to Trusted Action API parameter keys.
 type RunTAParams struct {
 	Namespace     string
 	ClusterID     string
@@ -197,7 +197,7 @@ func ParamFlagHelp(flagName string) string {
 	return ""
 }
 
-// RegisterTAParamFlags wires dedicated TA parameter flags on zoa run.
+// RegisterTAParamFlags wires dedicated TA parameter flags on zoa action run.
 func RegisterTAParamFlags(cmd *cobra.Command, p *RunTAParams) {
 	for _, b := range taParamBindings {
 		b.register(cmd, p, b.shortHelp)

@@ -19,7 +19,6 @@ import (
 type sessionListOpts struct {
 	deployment string
 	mine       bool
-	fleetView  bool
 	status     string
 	target     string
 	since      string
@@ -51,7 +50,7 @@ func listSessions(ctx context.Context, global *GlobalOptions, opts sessionListOp
 	if opts.operator != "" {
 		query.Set("operator", opts.operator)
 	}
-	if opts.status != "" && opts.status != "all" {
+	if opts.status != "" {
 		query.Set("status", opts.status)
 	}
 	if opts.target != "" {
@@ -63,26 +62,24 @@ func listSessions(ctx context.Context, global *GlobalOptions, opts sessionListOp
 
 	list, err := c.ListSessions(ctx, query)
 	if err != nil {
-		if opts.fleetView {
+		if !opts.mine {
 			return fmt.Errorf("listing session history: %w", err)
 		}
 		return fmt.Errorf("listing sessions: %w", err)
 	}
 
-	return printSessionTable(os.Stdout, global, opts.deployment, list, opts.fleetView)
+	return printSessionTable(os.Stdout, global, opts.deployment, list, opts.mine)
 }
 
-func newSessionListCommand(opts *GlobalOptions) *cobra.Command {
-	var status, target, since, until string
-	var limit int
+func newSessionListCommand(global *GlobalOptions) *cobra.Command {
+	opts := &sessionListOpts{mine: true}
 
 	cmd := &cobra.Command{
 		Use:   "list <deployment>",
 		Short: "List your boundary sessions",
-		Long: `List your boundary sessions for a deployment (last 24 hours).
+		Long: helpListVsHistory + `
 
-Only the signed-in operator's sessions are returned; the API does not allow
-listing other operators here. Use 'zoa session history' for fleet-wide audit.`,
+List your boundary sessions for a deployment (default --since 24h).`,
 		Example: `  # All your sessions in the last 24h (default)
   zoa session list us-east-1
 
@@ -93,26 +90,26 @@ listing other operators here. Use 'zoa session history' for fleet-wide audit.`,
   zoa session list us-east-1 -o json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return listSessions(cmd.Context(), opts, sessionListOpts{
-				deployment: args[0],
-				mine:       true,
-				status:     status,
-				target:     target,
-				since:      since,
-				until:      until,
-				limit:      limit,
-			})
+			opts.deployment = args[0]
+			return listSessions(cmd.Context(), global, *opts)
 		},
 	}
 
-	cmd.Flags().StringVar(&status, "status", "all", "Filter by status (creating, active, terminated, failed, all)")
-	cmd.Flags().StringVarP(&target, "target", "t", "", "Filter by target cluster")
-	// Default --since 24h keeps date-bucket-index queries bounded (same as zoa runs / session history).
-	cmd.Flags().StringVar(&since, "since", "24h", "Start of time window (duration: 1h, 7d; date: 2026-08-25; RFC3339)")
-	cmd.Flags().StringVar(&until, "until", "", "End of time window (same formats as --since; default: now)")
-	cmd.Flags().IntVar(&limit, "limit", 50, "Max results (max 200)")
-
+	registerSessionListFlags(cmd, opts, 50)
 	return cmd
+}
+
+func registerSessionListFlags(cmd *cobra.Command, opts *sessionListOpts, defaultLimit int) {
+	cmd.Flags().StringVarP(&opts.target, "target", "t", "", "Filter by target cluster")
+	cmd.Flags().StringVar(&opts.since, "since", "24h", "Start of time window (duration: 1h, 7d; date: 2026-08-25; RFC3339)")
+	cmd.Flags().StringVar(&opts.until, "until", "", "End of time window (same formats as --since; default: now)")
+	cmd.Flags().StringVar(&opts.status, "status", "", "Filter by status (creating, active, terminated, failed)")
+	cmd.Flags().IntVar(&opts.limit, "limit", defaultLimit, "Max results (max 200)")
+}
+
+func registerSessionHistoryFlags(cmd *cobra.Command, opts *sessionListOpts, defaultLimit int) {
+	registerSessionListFlags(cmd, opts, defaultLimit)
+	cmd.Flags().StringVar(&opts.operator, "operator", "", "Filter by operator")
 }
 
 // formatExecSessionsForTable renders ECS Exec (SSM) join ids for session list/history.
@@ -127,8 +124,8 @@ func formatExecSessionsForTable(ids []string) string {
 	return strconv.Itoa(len(ids)) + " joins"
 }
 
-func printSessionTable(w io.Writer, opts *GlobalOptions, deployment string, list *client.SessionList, history bool) error {
-	if opts.OutputFormat == output.FormatJSON {
+func printSessionTable(w io.Writer, global *GlobalOptions, deployment string, list *client.SessionList, mine bool) error {
+	if global.OutputFormat == output.FormatJSON {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(list)
@@ -139,12 +136,13 @@ func printSessionTable(w io.Writer, opts *GlobalOptions, deployment string, list
 		return nil
 	}
 
-	wide := opts.OutputFormat == output.FormatWide
+	wide := global.OutputFormat == output.FormatWide
+	showOperator := listTableShowOperator(wide, mine)
 	tw := output.NewTable(w)
 	if wide {
 		header := "SESSION ID\tOPERATOR\tSIGNER_ARN\tACCOUNT_ID\tTASK_ID\tTARGET\tREASON\tSTATUS\tSTOP REASON\tEXEC SESSIONS\tCREATED\tENDED\tDEADLINE"
 		fmt.Fprintln(tw, header)
-	} else if history {
+	} else if showOperator {
 		fmt.Fprintln(tw, "SESSION ID\tOPERATOR\tTARGET\tREASON\tSTATUS\tSTOP REASON\tEXEC SESSIONS\tCREATED\tENDED\tDEADLINE")
 	} else {
 		fmt.Fprintln(tw, "SESSION ID\tTARGET\tREASON\tSTATUS\tSTOP REASON\tEXEC SESSIONS\tCREATED\tENDED\tDEADLINE")
@@ -164,7 +162,7 @@ func printSessionTable(w io.Writer, opts *GlobalOptions, deployment string, list
 				target, reasonCol, s.Status, stopReason, execSessions, created, ended, deadline)
 			continue
 		}
-		if history {
+		if showOperator {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 				sessionID, s.Operator, target, reasonCol, s.Status,
 				stopReason, execSessions, created, ended, deadline)

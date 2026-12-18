@@ -31,8 +31,8 @@ func (a *listDBGVKs) Metadata() ActionMetadata {
 		TargetTypes:    []string{TargetTypeRC},
 		TimeoutSeconds: 30,
 		Examples: []string{
-			"zoa run list_db_gvks --reason ROSAENG-1234",
-			"zoa run list_db_gvks --reason ROSAENG-1234 -o json",
+			"zoa action run list_db_gvks --reason ROSAENG-1234",
+			"zoa action run list_db_gvks --reason ROSAENG-1234 -o json",
 		},
 		Parameters: []ParameterDef{},
 	}

@@ -68,7 +68,7 @@ Today’s shared `/approve/{id}` on Access may stay as a thin wrapper (deploymen
 | --------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Laptop**      | **Access** Lambda (SigV4, config / SSM deployment)  | `zoa approve <deployment>/<request-id>` — **deployment** picks which regional Access URL to call; required because one laptop sees many deployments.                       |
 | **Boundary**    | **API** Lambda (`ZOA_API_URL`; deployment implicit) | Break-glass: `request` / `get` / `activate` use **request UUID only** — no `deployment/` prefix. Peer approve/reject: **HTTP on API today**; CLI **`zoa breakglass approve | reject <id>`** planned (prefer over laptop `zoa approve` with a redundant deployment). |
-| **TA (future)** | API for dispatch; Access or API for approve         | `zoa run … --wait` vs `zoa executions approve <id>` (or similar) — pillar-specific, not shared opaque `zoa approve` in the boundary.                                       |
+| **TA (future)** | API for dispatch; Access or API for approve         | `zoa action run … --wait` vs `zoa executions approve <id>` (or similar) — pillar-specific, not shared opaque `zoa approve` in the boundary.                                |
 
 **Rationale:** `deployment/` is an **Access routing key**, not part of the grant identity. Inside ECS boundary, `ZOA_API_URL` already scopes the target VPC; forcing `deployment/request-id` on approve would duplicate session metadata and invite mistakes.
 
@@ -84,14 +84,14 @@ Today’s shared `/approve/{id}` on Access may stay as a thin wrapper (deploymen
 - Metadata: **`approval: "none"` on all shipped profiles today** (workflow epic will add peer-required profiles). Shorter `DefaultGrantHours` on elevated profiles is **grant duration**, not approval policy.
 - Create: `POST /breakglass/requests` → row starts `status=pending`, `approval=pending`; if catalog `approval: none`, **`ApproveBreakglassOnCreateWhenNoPeerWorkflow`** transitions lifecycle to **`active`** in the same request (synthetic approver `auto` in audit only). When profiles require peer workflow, that call is a no-op and both columns stay `pending`.
 - Logic lives in `pkg/api/breakglass_workflow.go` — driven only by **profile catalog metadata**, like TA dispatch ignoring approval when `none`.
-- **Three-step UX (always):** request (boundary) → approve (peer / auto when `none`) → **`zoa breakglass activate <id>`** (operator, boundary). CLI **`--wait`** on `request` / `get` polls with a **stderr progress line** (like `zoa run --wait`) until lifecycle **`active`**, **`denied`**, or **`expired`**, then prints **`✓`/`✗` + elapsed** on stderr and **metadata on stdout** (or JSON envelope with `next_step`); it **never** calls activate.
+- **Three-step UX (always):** request (boundary) → approve (peer / auto when `none`) → **`zoa breakglass activate <id>`** (operator, boundary). CLI **`--wait`** on `request` / `get` polls with a **stderr progress line** (like `zoa action run --wait`) until lifecycle **`active`**, **`denied`**, or **`expired`**, then prints **`✓`/`✗` + elapsed** on stderr and **metadata on stdout** (or JSON envelope with `next_step`); it **never** calls activate.
 - **Task binding:** only the **same boundary ECS task** that created the request may call `POST …/requests/{id}/activate`. Stored `creatorTaskId` is the full **32-character ECS task id** from the boundary task role session name.
 
 ### Operators
 
 | Surface        | Flow                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| TA             | `zoa run … --reason TICKET`                                                                                                           |
+| TA             | `zoa action run … --reason TICKET`                                                                                                    |
 | Break-glass    | `zoa breakglass request <profile> --reason TICKET` → peer `zoa approve …` when needed → **`zoa breakglass activate <id>`** (explicit) |
 | Track approval | `zoa breakglass get <id> --wait` (decision only; then activate manually)                                                              |
 | Laptop approve | `zoa approve <deployment>/<request-id>` — required when effective approval is not `none` (today: auto-approve on create when `none`). |
@@ -178,7 +178,7 @@ DynamoDB: same table and GSIs; only string values written to `status` and `targe
 - `decided_by` — peer actor
 - `decided_since` — post-filter on `decided_at`
 
-CLI: `zoa breakglass list` (mine, not audited) and `zoa breakglass history` (all operators, audited) with `--profile`, `--status`, `--approval`, `--decided-by`, `--decided-since`, optional `--target` / `-t` (same as `zoa runs`; default lists all targets in the deployment table).
+CLI: `zoa breakglass list` (mine, not audited) and `zoa breakglass history` (all operators, audited) with `--profile`, `--status`, `--approval`, `--decided-by`, `--decided-since`, optional `--target` / `-t` (same as `zoa action history`; default lists all targets in the deployment table).
 
 ### Trusted Actions (future)
 
@@ -194,7 +194,7 @@ When the workflow epic lands, **execution rows** get the same split as break-gla
 
 List/history UX mirrors break-glass:
 
-- **`zoa runs`** (and `-o wide`): **STATUS** = run lifecycle; **APPROVAL** + **DECIDED_*** = peer columns; filters `--status`, `--approval`, `--decided-by`, `--decided-since`.
+- **`zoa action history`** (and `-o wide`): **STATUS** = run lifecycle; **APPROVAL** + **DECIDED_*** = peer columns; filters `--status`, `--approval`, `--decided-by`, `--decided-since`.
 - Catalog `authorization.approval` on each action stays in `pkg/actions` / describe; **not** copied onto every execution row.
 
 Until the workflow epic, TA rows keep a single lifecycle `status`; only break-glass ships the split.
@@ -209,7 +209,7 @@ Do not duplicate per-route tables here — the **canonical matrix** lives in [AP
 | -------------------------------- | -------------------------------------------------- |
 | `pkg/actions`                    | TA `Authorization.Approval`                        |
 | `pkg/breakglass/approval.go`     | `NeedsApproval` (`approval != "none"`)             |
-| `pkg/api/dispatch.go`            | TA create (workflow hook TBD)                      |
+| `pkg/api/action_run.go`          | TA create / dispatch (workflow hook TBD)           |
 | `pkg/api/breakglass_workflow.go` | Approve on create when catalog skips peer workflow |
 | `pkg/api/breakglass_service.go`  | Peer approve / reject                              |
 | `pkg/api/breakglass_approval.go` | HTTP approve/reject (BG, then TA)                  |

@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"testing"
 
 	"github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega" //nolint:staticcheck // dot-import is the Gomega/Ginkgo convention
@@ -56,7 +57,7 @@ func envOrDefault(key, def string) string {
 // discoverTargets reads ZOA_RC_API_URL / ZOA_MC_API_URL from the environment.
 // Either, both, or neither may be set — the suite runs the same spec set
 // against whichever targets are present so it can validate a single cluster
-// in isolation (e.g. `zoa run` against a dev env) or both at once (CI).
+// in isolation (e.g. `zoa action run` against a dev env) or both at once (CI).
 func discoverTargets() []target {
 	var out []target
 	if url := os.Getenv("ZOA_RC_API_URL"); url != "" {
@@ -142,7 +143,7 @@ func filterEnv(env []string, keys ...string) []string {
 	return filtered
 }
 
-// runActionResult dispatches a Trusted Action via `zoa run` and returns the
+// runActionResult dispatches a Trusted Action via `zoa action run` and returns the
 // parsed client.Execution JSON (as a generic map, so this suite stays
 // decoupled from internal/client's Go types), or an error if the CLI call
 // failed, the output wasn't valid JSON, or the execution didn't succeed.
@@ -150,12 +151,12 @@ func filterEnv(env []string, keys ...string) []string {
 // loops where a transient failure (e.g. a Lambda cold start) should be
 // retried rather than hard-failing the spec immediately.
 func runActionResult(tgt target, action string, extra ...string) (map[string]interface{}, error) {
-	args := append([]string{"run", action, "--reason", reasonValue}, extra...)
+	args := append([]string{"action", "run", action, "--reason", reasonValue}, extra...)
 	args = append(args, "-o", "json")
 
 	out, err := runZoa(tgt, args...)
 	if err != nil {
-		base := fmt.Errorf("[%s] zoa run %s %v failed: %w:\n%s", tgt.Name, action, extra, err, out)
+		base := fmt.Errorf("[%s] zoa action run %s %v failed: %w:\n%s", tgt.Name, action, extra, err, out)
 		return nil, withExecutionLogs(tgt, executionIDFromRunOutput(out), base)
 	}
 
@@ -164,19 +165,19 @@ func runActionResult(tgt target, action string, extra ...string) (map[string]int
 
 	var exec map[string]interface{}
 	if jsonErr := json.Unmarshal([]byte(jsonStr), &exec); jsonErr != nil {
-		base := fmt.Errorf("[%s] invalid JSON from zoa run %s: %w:\njsonStr=%q\nraw output:\n%s", tgt.Name, action, jsonErr, jsonStr, out)
+		base := fmt.Errorf("[%s] invalid JSON from zoa action run %s: %w:\njsonStr=%q\nraw output:\n%s", tgt.Name, action, jsonErr, jsonStr, out)
 		return nil, withExecutionLogs(tgt, executionIDFromRunOutput(out), base)
 	}
 	if exec["status"] != "succeeded" {
 		id, _ := exec["id"].(string)
-		base := fmt.Errorf("[%s] zoa run %s did not succeed (status=%v):\n%s", tgt.Name, action, exec["status"], out)
+		base := fmt.Errorf("[%s] zoa action run %s did not succeed (status=%v):\n%s", tgt.Name, action, exec["status"], out)
 		return nil, withExecutionLogs(tgt, id, base)
 	}
 	return exec, nil
 }
 
 // expectExecutionWithoutBoundarySessionID asserts a TA run from the e2e worker profile
-// (direct zoa run to the API Lambda, not from a boundary task) has no identity-bridge
+// (direct zoa action run to the API Lambda, not from a boundary task) has no identity-bridge
 // session link. session_id is populated only when the API caller is a boundary ECS task
 // and ResolveIdentity hits boundary-sessions (see docs/platform/identity-bridge.md).
 func expectExecutionWithoutBoundarySessionID(exec map[string]interface{}) {
@@ -190,7 +191,7 @@ func expectExecutionWithoutBoundarySessionID(exec map[string]interface{}) {
 	Expect(sid).To(BeEmpty(), "direct API invoker must not set session_id (boundary bridge only); got %v", sid)
 }
 
-// executionIDFromRunOutput extracts an execution UUID from zoa run CLI output
+// executionIDFromRunOutput extracts an execution UUID from zoa action run CLI output
 // (JSON body or the human-readable "✓ <id> [cluster]" status line).
 func executionIDFromRunOutput(out string) string {
 	jsonStr := extractJSON(out)
@@ -213,21 +214,21 @@ func executionIDFromRunOutput(out string) string {
 	return ""
 }
 
-// withExecutionLogs appends `zoa logs <id>` output to err when an execution ID
+// withExecutionLogs appends `zoa action logs <id>` output to err when an execution ID
 // is known. Best-effort: enrich the original run error with logs when available;
 // never replace or hide the underlying runActionResult failure.
 func withExecutionLogs(tgt target, executionID string, err error) error {
 	if err == nil || executionID == "" {
 		return err
 	}
-	logsOut, logsErr := runZoa(tgt, "logs", executionID)
+	logsOut, logsErr := runZoa(tgt, "action", "logs", executionID)
 	if logsErr != nil {
-		return fmt.Errorf("%w\n\n(zoa logs %s failed: %v)", err, executionID, logsErr)
+		return fmt.Errorf("%w\n\n(zoa action logs %s failed: %v)", err, executionID, logsErr)
 	}
 	if strings.TrimSpace(logsOut) == "" {
-		return fmt.Errorf("%w\n\n--- zoa logs %s ---\n(no logs returned)", err, executionID)
+		return fmt.Errorf("%w\n\n--- zoa action logs %s ---\n(no logs returned)", err, executionID)
 	}
-	return fmt.Errorf("%w\n\n--- zoa logs %s ---\n%s", err, executionID, logsOut)
+	return fmt.Errorf("%w\n\n--- zoa action logs %s ---\n%s", err, executionID, logsOut)
 }
 
 // runAction dispatches a Trusted Action expected to succeed and fails the
@@ -243,9 +244,9 @@ func runAction(tgt target, action string, extra ...string) map[string]interface{
 // (parameter validation, RBAC denial, HCP namespace protection, ...) and
 // returns the combined CLI output for substring assertions on the error.
 func runActionExpectFailure(tgt target, action string, extra ...string) string {
-	args := append([]string{"run", action, "--reason", reasonValue}, extra...)
+	args := append([]string{"action", "run", action, "--reason", reasonValue}, extra...)
 	out, err := runZoa(tgt, args...)
-	ExpectWithOffset(1, err).To(HaveOccurred(), "zoa run %s %v unexpectedly succeeded:\n%s", action, extra, out)
+	ExpectWithOffset(1, err).To(HaveOccurred(), "zoa action run %s %v unexpectedly succeeded:\n%s", action, extra, out)
 	return out
 }
 
@@ -385,6 +386,18 @@ func expectedActionsForTargetType(targetType string) []string {
 
 var liveActionSetCache sync.Map // key: targetType|apiURL → map[string]bool
 
+func actionListMineEnforcedFromCLIOutput(out string, runErr error) bool {
+	if runErr == nil {
+		return false
+	}
+	combined := out
+	if runErr != nil {
+		combined += "\n" + runErr.Error()
+	}
+	return strings.Contains(combined, "invalid_query") &&
+		strings.Contains(combined, "operator filter is not allowed")
+}
+
 func liveActionSet(tgt target) map[string]bool {
 	key := tgt.TargetType + "|" + tgt.APIURL
 	if cached, ok := liveActionSetCache.Load(key); ok {
@@ -436,7 +449,7 @@ func expectLiveActionsInCatalog(tgt target, live []string) {
 // liveActionNames queries a target's Lambda for registered TA names (already
 // filtered to that endpoint's target type).
 func liveActionNames(tgt target) []string {
-	out, err := runZoa(tgt, "actions", "-o", "json")
+	out, err := runZoa(tgt, "action", "catalog", "-o", "json")
 	ExpectWithOffset(1, err).NotTo(HaveOccurred(), out)
 
 	jsonStr := extractJSON(out)
@@ -457,7 +470,7 @@ func liveActionNames(tgt target) []string {
 
 // liveActionScopes returns name→scope for TAs registered on the given endpoint.
 func liveActionScopes(tgt target) map[string]string {
-	out, err := runZoa(tgt, "actions", "-o", "json")
+	out, err := runZoa(tgt, "action", "catalog", "-o", "json")
 	ExpectWithOffset(1, err).NotTo(HaveOccurred(), out)
 
 	jsonStr := extractJSON(out)
@@ -476,11 +489,11 @@ func liveActionScopes(tgt target) map[string]string {
 	return scopes
 }
 
-// downloadExecutionOutput saves the execution's primary output artifact via `zoa download`.
+// downloadExecutionOutput saves the execution's primary output artifact via `zoa action download`.
 func downloadExecutionOutput(tgt target, executionID, destFile string) error {
-	out, err := runZoa(tgt, "download", executionID, "-f", destFile)
+	out, err := runZoa(tgt, "action", "download", executionID, "-f", destFile)
 	if err != nil {
-		return fmt.Errorf("[%s] zoa download %s: %w:\n%s", tgt.Name, executionID, err, out)
+		return fmt.Errorf("[%s] zoa action download %s: %w:\n%s", tgt.Name, executionID, err, out)
 	}
 	return nil
 }
@@ -544,5 +557,18 @@ func mustGatherOppositePlatformPrefix(targetType string) string {
 		return "mc/"
 	default:
 		return ""
+	}
+}
+
+func TestActionListMineEnforcedFromCLIOutput_WhenInvalidQuery_ItShouldReturnTrue(t *testing.T) {
+	out := "API error (invalid_query): operator filter is not allowed with mine=true"
+	if !actionListMineEnforcedFromCLIOutput(out, fmt.Errorf("exit status 1")) {
+		t.Fatal("expected supported")
+	}
+}
+
+func TestActionListMineEnforcedFromCLIOutput_WhenSuccess_ItShouldReturnFalse(t *testing.T) {
+	if actionListMineEnforcedFromCLIOutput(`{"items":[]}`, nil) {
+		t.Fatal("success should mean mine not enforced")
 	}
 }

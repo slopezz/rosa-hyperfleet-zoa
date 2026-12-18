@@ -1,6 +1,6 @@
 # Trusted Actions — Execution
 
-How **`zoa run`** dispatches through the API Lambda: sync, async, and planned manual approval. Human **`operator`** on executions and audit comes from the [identity bridge](../platform/identity-bridge.md). Package map and Worker scheduling: [implementation](../platform/implementation.md), [worker routes](../platform/worker-routes.md).
+How **`zoa action run`** dispatches through the API Lambda: sync, async, and planned manual approval. Human **`operator`** on executions and audit comes from the [identity bridge](../platform/identity-bridge.md). Package map and Worker scheduling: [implementation](../platform/implementation.md), [worker routes](../platform/worker-routes.md).
 
 ## Execution flow (sync)
 
@@ -119,10 +119,10 @@ sequenceDiagram
 
 ## Contrast with break-glass
 
-| Dimension    | Trusted Action (`zoa run`)     | Break-glass                            |
-| ------------ | ------------------------------ | -------------------------------------- |
-| K8s identity | `zoa-exec-<executionId>` / run | `zoa-bg-<requestId>` / grant           |
-| Operator UX  | Output in PTY or `zoa get`     | Stock `kubectl` / `aws` after activate |
+| Dimension    | Trusted Action (`zoa action run`) | Break-glass                            |
+| ------------ | --------------------------------- | -------------------------------------- |
+| K8s identity | `zoa-exec-<executionId>` / run    | `zoa-bg-<requestId>` / grant           |
+| Operator UX  | Output in PTY or `zoa action get` | Stock `kubectl` / `aws` after activate |
 
 Full break-glass execution model: [break-glass/execution.md](../break-glass/execution.md).
 

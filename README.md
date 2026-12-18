@@ -15,10 +15,10 @@ ZOA is built on three operational pillars. The boundary is always the entry poin
 | Pillar              | Status     | What it is                                                                                                                | How operators use it                                                                                                                                                         |
 | ------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Boundary**        | ✅ Shipped | Ephemeral ECS Fargate task in the target VPC — the **entry point** for all operator work                                  | SRE starts a session with a reason (Jira/PD), works in ECS Exec, runs TAs from inside. Reaped on deadline, stale `creating`, or idle.                                        |
-| **Trusted Actions** | ✅ Shipped | Pre-defined fleet operations via `zoa run` from the boundary; **ephemeral per-execution RBAC** (scoped SA + Role per run) | Default path: **`zoa run`** after `zoa actions` / `zoa describe` — [operator workflow](docs/guides/operator-workflow.md), [TA authoring](docs/trusted-actions/authoring.md). |
+| **Trusted Actions** | ✅ Shipped | Pre-defined fleet operations via `zoa action run` from the boundary; **ephemeral per-execution RBAC** (scoped SA + Role per run) | Default path: **`zoa action run`** after `zoa action catalog` / `zoa action describe` — [operator workflow](docs/guides/operator-workflow.md), [TA authoring](docs/trusted-actions/authoring.md). |
 | **Break-glass**     | ✅ Shipped | Audited emergency `kubectl`/`aws` from the boundary — **time-boxed**, profile-scoped temporary credentials                | Last resort when no TA fits: scoped profiles (kube/aws × read/write/elevated), **request → activate** — [break-glass operator guide](docs/break-glass/README.md).            |
 
-**Every operator path starts with `zoa session start`** — there is no laptop-side `kubectl` or `zoa run`. The boundary is the shell; **Trusted Actions** are the default; **break-glass** is the audited exception path when TAs cannot cover the work.
+**Every operator path starts with `zoa session start`** — there is no laptop-side `kubectl` or `zoa action run`. The boundary is the shell; **Trusted Actions** are the default; **break-glass** is the audited exception path when TAs cannot cover the work.
 
 **Break-glass → TA lifecycle:** every break-glass use **must** produce a follow-up Trusted Action that covers the same operation. Break-glass is a one-time escape hatch, not a permanent workflow. The expectation is that the TA catalog grows monotonically — each emergency teaches the system a new operation so that next time it runs through the audited, RBAC-scoped TA path instead of raw cluster access.
 
@@ -29,19 +29,19 @@ ZOA is built on three operational pillars. The boundary is always the entry poin
 | **CLI (`zoa`)**          | `zoa` binary                                                       | SRE laptop · boundary task         | All — **session lifecycle** on the laptop; **TA execution** from inside the boundary                                                                                                      |
 | **ZOA Boundary**         | `zoa-boundary` image                                               | ECS Fargate (per target VPC)       | Boundary — audited operator environment; ECS Exec transcript to CloudWatch                                                                                                                |
 | **Access Lambda**        | `zoa-lambda` image (`HANDLER_MODE=access`)                         | Lambda (RC account, no VPC)        | Boundary — session plane: start/terminate/list/history, targets; `ecs:RunTask`                                                                                                            |
-| **API Lambda**           | `zoa-lambda` image (`HANDLER_MODE=api`)                            | Lambda (per target VPC)            | TAs + **break-glass** — `zoa run`, break-glass request/activate, audit; **identity bridge** (task ARN → session → operator)                                                               |
+| **API Lambda**           | `zoa-lambda` image (`HANDLER_MODE=api`)                            | Lambda (per target VPC)            | TAs + **break-glass** — `zoa action run`, break-glass request/activate, audit; **identity bridge** (task ARN → session → operator)                                                               |
 | **Worker Lambda**        | `zoa-lambda` image (`HANDLER_MODE=worker`)                         | Lambda (per target VPC)            | Boundary + TAs + break-glass — reconciler, GC, async TA dispatch, session **reaper**, break-glass lifecycle reconcile + RBAC GC                                                           |
 | **Async runner**         | `zoa-runner` image                                                 | K8s Job (target EKS)               | TAs — long-running async TAs; uploads to S3                                                                                                                                               |
-| **Trusted Actions**      | Go packages (`pkg/actions/`, compiled into Lambda/runner/boundary) | Lambda + runner + boundary catalog | TAs — ephemeral per-execution RBAC; invoked via `zoa run` from the boundary                                                                                                               |
+| **Trusted Actions**      | Go packages (`pkg/actions/`, compiled into Lambda/runner/boundary) | Lambda + runner + boundary catalog | TAs — ephemeral per-execution RBAC; invoked via `zoa action run` from the boundary                                                                                                               |
 | **Break-glass profiles** | Go packages (`pkg/breakglass/`, compiled into Lambda/boundary)     | Lambda + boundary catalog          | Time-boxed RBAC/IAM-scoped profiles for boundary `kubectl`/`aws`; data-plane use correlates as `zoa-bg-<request-id>` in CloudTrail / EKS audit ([evidence](docs/break-glass/evidence.md)) |
 
 **Three images** from this repo: **`zoa-lambda`** (one binary, three `HANDLER_MODE`s), **`zoa-runner`** (async TAs in EKS Jobs), **`zoa-boundary`** (audited operator shell).
 
 ### Key Properties
 
-- **Boundary-first operations** — operators do not hold kubeconfig or cluster-admin on the laptop; they start a session, work in ECS Exec, then **`zoa run`** or **break-glass** from inside the task
+- **Boundary-first operations** — operators do not hold kubeconfig or cluster-admin on the laptop; they start a session, work in ECS Exec, then **`zoa action run`** or **break-glass** from inside the task
 - **Dual audit** — **sessions** (Access API + ECS Exec logs + DynamoDB session rows), **TA runs** (executions + audit log + optional S3 artifacts), and **break-glass grants** (requests + activate + audit); laptop `session history` / `audit` for fleet visibility
-- **Reason on everything** — `zoa session start --reason`, every `zoa run` (default `ZOA_REASON` in boundary), and every `zoa breakglass request --reason`
+- **Reason on everything** — `zoa session start --reason`, every `zoa action run` (default `ZOA_REASON` in boundary), and every `zoa breakglass request --reason`
 - **Identity bridge** — API sees the ECS **task role ARN**; DynamoDB maps **task id → session → operator** for **TA and break-glass** audit attribution (`operator` on executions, break-glass rows, and audit)
 - **Zero standing access** — no persistent kubectl/aws credentials for fleet work; break-glass grants are time-boxed, task-bound, and provisioned only after explicit **activate**
 - **SRE muscle memory** — CLI mirrors kubectl/aws-cli conventions (`-n`, `-o json`, `-A`, `--force`)
@@ -65,7 +65,7 @@ ZOA is built on three operational pillars. The boundary is always the entry poin
 
 | Component                  | Scope                                                                                                                                                                                                          | On failure                                                                                                                                                                                                                                     |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Lambda**                 | **Central (RC account):** Access — sessions, targets, `RunTask`. **Per target VPC:** API — sync `zoa run`; Worker — reconciler, GC, reaper, async dispatch (same `zoa-lambda` image, different `HANDLER_MODE`) | **Central:** cannot start/join/list sessions or resolve targets from the laptop; running boundary tasks may still `zoa run` if that VPC's API is up. **Per VPC:** that cluster's TAs and scheduled worker work stop; other clusters unaffected |
+| **Lambda**                 | **Central (RC account):** Access — sessions, targets, `RunTask`. **Per target VPC:** API — sync `zoa action run`; Worker — reconciler, GC, reaper, async dispatch (same `zoa-lambda` image, different `HANDLER_MODE`) | **Central:** cannot start/join/list sessions or resolve targets from the laptop; running boundary tasks may still `zoa action run` if that VPC's API is up. **Per VPC:** that cluster's TAs and scheduled worker work stop; other clusters unaffected |
 | **ECS Fargate (boundary)** | Per target VPC                                                                                                                                                                                                 | Cannot start or attach to a new session; in-flight Exec may disconnect; task keeps running until reaper or `session terminate`                                                                                                                 |
 | **DynamoDB**               | Regional (sessions, executions, audit)                                                                                                                                                                         | Cannot record sessions or dispatch TAs; identity bridge unavailable                                                                                                                                                                            |
 | **EKS API server**         | Per cluster                                                                                                                                                                                                    | TA fails; API returns error + execution logs inline                                                                                                                                                                                            |
@@ -91,7 +91,7 @@ ZOA uses **three Lambda deployments** from one image (`HANDLER_MODE`) plus **on-
 | ---------------- | ------------------------------------- | ---------------------------------------------------------- |
 | **Access**       | RC account (no VPC)                   | Sessions, targets, `RunTask`, session audit APIs           |
 | **API + Worker** | Each RC/MC VPC (one EKS cluster each) | TA + break-glass execution, reconciler, GC, session reaper |
-| **Boundary**     | Same VPC as the session target        | Operator shell; `zoa run` → API Lambda in that VPC         |
+| **Boundary**     | Same VPC as the session target        | Operator shell; `zoa action run` → API Lambda in that VPC         |
 
 - **API Lambda** — Function URL, IAM auth, `RESPONSE_STREAM`. Serves the boundary task's `zoa` client; sync TAs run in-process.
 - **Worker Lambda** — EventBridge (1m reconciler, 5m GC, 5m boundary reaper); async TA via self-invoke + `zoa-runner` Jobs.
@@ -139,8 +139,8 @@ graph TD
     L -.->|"ECS Exec (session-manager-plugin)"| BOUNDARY_RC
     L -.->|"ECS Exec"| BOUNDARY_MC
 
-    BOUNDARY_RC -->|"zoa run (SigV4)"| API_RC
-    BOUNDARY_MC -->|"zoa run (SigV4)"| API_MC
+    BOUNDARY_RC -->|"zoa action run (SigV4)"| API_RC
+    BOUNDARY_MC -->|"zoa action run (SigV4)"| API_MC
 
     BOUNDARY_RC -->|"break-glass activate"| API_RC
     BOUNDARY_MC -->|"break-glass activate"| API_MC
@@ -161,7 +161,7 @@ graph TD
     WORKER_MC -.->|"cross-account"| STATE
 ```
 
-> **Operator path:** **RH VPN** + **`kinit`** + **`rh-aws-saml-login`** (Central account) → **`zoa deployments`** → **`zoa targets <deployment>`** → **`zoa session start <deployment> <target> --reason TICKET`** → work inside boundary with **`zoa run`** by default, **break-glass** when no TA fits → **`zoa session terminate`**. See [Operator workflow](docs/guides/operator-workflow.md). Peer approval beyond catalog `approval: none` is designed in code but not operational yet — short-term epic ([approval workflow](docs/platform/approval-workflow.md)).
+> **Operator path:** **RH VPN** + **`kinit`** + **`rh-aws-saml-login`** (Central account) → **`zoa deployments`** → **`zoa targets <deployment>`** → **`zoa session start <deployment> <target> --reason TICKET`** → work inside boundary with **`zoa action run`** by default, **break-glass** when no TA fits → **`zoa session terminate`**. See [Operator workflow](docs/guides/operator-workflow.md). Peer approval beyond catalog `approval: none` is designed in code but not operational yet — short-term epic ([approval workflow](docs/platform/approval-workflow.md)).
 
 ### Trusted Actions execution modes
 
@@ -169,8 +169,8 @@ All modes persist execution state in DynamoDB before dispatch.
 
 | Mode              | Approval | Flow                                                                                  |
 | ----------------- | -------- | ------------------------------------------------------------------------------------- |
-| **Sync, auto**    | None     | Boundary `zoa run` → API Lambda → execute in-process → output inline in HTTP response |
-| **Async, auto**   | None     | Boundary `zoa run` → API Lambda → K8s Job → reconciler polls → `zoa output` / S3      |
+| **Sync, auto**    | None     | Boundary `zoa action run` → API Lambda → execute in-process → output inline in HTTP response |
+| **Async, auto**   | None     | Boundary `zoa action run` → API Lambda → K8s Job → reconciler polls → `zoa action output` / S3      |
 | **Sync, manual**  | Required | Boundary → API → pending → approve → reconciler → inline · _future_                   |
 | **Async, manual** | Required | Boundary → API → pending → approve → reconciler → Job · _future_                      |
 
@@ -240,7 +240,7 @@ rosa-seaplane-zoa/
 │   ├── scheduler/        Reconciler, GC, session reaper, break-glass expiry
 │   └── …                 config, metrics, handler, labels, reason, catalog, …
 ├── boundary/             zoa-boundary image: entrypoint, banner, home-sre skel, catalog assets
-├── hack/                 demo-cli.sh, boundary catalog generator, dev tools
+├── hack/                 pinned dev tools (golangci-lint, ginkgo via tools.go)
 ├── tests/shell/          bats tests for boundary shell scripts
 ├── test/e2e/             E2E Ginkgo suite (deep + smoke)
 ├── ci/                   CI scripts (lint, test, verify)

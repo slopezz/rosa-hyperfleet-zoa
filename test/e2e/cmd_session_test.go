@@ -125,6 +125,21 @@ var _ = Describe("zoa session", Serial, func() {
 				Expect(validateSessionStartResponse(started, deployment, targetID, rawID)).NotTo(HaveOccurred())
 			})
 
+			It("gets the session by compound id", Label("smoke"), func() {
+				Expect(compoundID).NotTo(BeEmpty(), "session start spec must run first in Ordered container")
+
+				getOut, err := runZoaAccess("session", "get", compoundID, "-o", "json")
+				Expect(err).NotTo(HaveOccurred(), getOut)
+
+				got, err := parseSessionGetJSON(getOut)
+				Expect(err).NotTo(HaveOccurred(), getOut)
+				Expect(got.SessionID).To(Equal(compoundID))
+				Expect(got.Session.SessionID).To(Equal(rawID))
+				Expect(got.Session.TargetCluster).To(Equal(targetID))
+				Expect(strings.ToLower(got.Session.Status)).To(Equal("active"))
+				Expect(got.Session.Reason).To(Equal(reasonValue))
+			})
+
 			It("lists the session for this target after start", Label("smoke"), func() {
 				Expect(rawID).NotTo(BeEmpty(), "session start spec must run first in Ordered container")
 

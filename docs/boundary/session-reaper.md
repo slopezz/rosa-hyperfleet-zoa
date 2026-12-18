@@ -69,7 +69,7 @@ Access injects at `RunTask` (in addition to task-definition defaults):
 | `ZOA_SESSION_ID` / `ZOA_OPERATOR` / `ZOA_REASON` | Shell and Claude context (not API audit truth)                       |
 | `ZOA_API_URL`, `ZOA_TARGET`, `ZOA_DEPLOYMENT`    | API plane wiring                                                     |
 
-Entrypoint runs `zoa actions --offline -o markdown` and `zoa breakglass profiles --offline -o markdown` (see [boundary/catalog/README.md](../../boundary/catalog/README.md)).
+Entrypoint runs `zoa action catalog --offline -o markdown` and `zoa breakglass catalog --offline -o markdown` (see [boundary/catalog/README.md](../../boundary/catalog/README.md)).
 
 ## Terraform / IAM (rosa-seaplane)
 

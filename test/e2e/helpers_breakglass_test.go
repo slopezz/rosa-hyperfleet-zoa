@@ -90,7 +90,7 @@ func expectLiveProfilesInCatalog(tgt target, live []string) {
 }
 
 func liveProfileNames(tgt target) []string {
-	out, err := runZoa(tgt, "breakglass", "profiles", "-o", "json")
+	out, err := runZoa(tgt, "breakglass", "catalog", "-o", "json")
 	ExpectWithOffset(1, err).NotTo(HaveOccurred(), out)
 	jsonStr := extractJSON(out)
 	var list struct {
@@ -251,16 +251,16 @@ echo "%s%s=$(echo "$meta" | jq -c '{name:.name,scope:.scope,type:.type,descripti
 // and unknown-profile error in one ECS Exec join.
 func breakglassCatalogCombinedScript(describeProfile string) string {
 	body := fmt.Sprintf(`
-json_out=$(zoa breakglass profiles -o json)
+json_out=$(zoa breakglass catalog -o json)
 echo "$json_out" | jq -e '.items | length > 0' >/dev/null
 echo "%scatalog_json=$(echo "$json_out" | jq -c '{items:[.items[]|{name,scope,type}]}')"
 
-tbl=$(zoa breakglass profiles)
+tbl=$(zoa breakglass catalog)
 echo "$tbl" | grep -Fq NAME
 echo "$tbl" | grep -Fq SCOPE
 echo "$tbl" | grep -Fq %q
 
-json_kube=$(zoa breakglass profiles --scope kube -o json)
+json_kube=$(zoa breakglass catalog --scope kube -o json)
 echo "$json_kube" | jq -e '.items | length > 0' >/dev/null
 echo "$json_kube" | jq -e 'all(.items[]; .scope=="kube")' >/dev/null
 

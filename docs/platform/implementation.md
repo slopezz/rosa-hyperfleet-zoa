@@ -3,14 +3,14 @@
 Contributor map for the **`zoa-lambda`** binary across **Access**, **API**, and **Worker**. High-level topology: [Lambda model](lambda-model.md). Pillar-specific execution flows:
 
 - [Boundary execution](../boundary/execution.md) — sessions (Access)
-- [Trusted Actions execution](../trusted-actions/execution.md) — `zoa run`
+- [Trusted Actions execution](../trusted-actions/execution.md) — `zoa action run`
 - [Break-glass execution](../break-glass/execution.md) — grants and activate
 
 **Planes:** **Access** (laptop → sessions, RC, no VPC) and **API/Worker** (per-VPC) share one image (`HANDLER_MODE`). Production dispatch is from inside the **boundary** container. End-to-end operator sequence: [Operator workflow §4](../guides/operator-workflow.md#4-start-session-join-exec-and-ownership).
 
 ## Response streaming
 
-Standard Lambda response body is limited to 6MB. Native Go streaming (`LambdaFunctionURLStreamingResponse` from `aws-lambda-go`) with `RESPONSE_STREAM` invoke mode on the Function URL enables streamed responses up to 200MB (first 6MB uncapped, remainder at 2MBps). This limit applies equally to sync TA outputs (returned inline) and async outputs (proxied from S3 via `zoa download`) — both are served through the API Lambda response. The streaming adapter lives in `pkg/lambdahttp/` and converts Function URL events to `net/http` requests served by the standard Go handler.
+Standard Lambda response body is limited to 6MB. Native Go streaming (`LambdaFunctionURLStreamingResponse` from `aws-lambda-go`) with `RESPONSE_STREAM` invoke mode on the Function URL enables streamed responses up to 200MB (first 6MB uncapped, remainder at 2MBps). This limit applies equally to sync TA outputs (returned inline) and async outputs (proxied from S3 via `zoa action download`) — both are served through the API Lambda response. The streaming adapter lives in `pkg/lambdahttp/` and converts Function URL events to `net/http` requests served by the standard Go handler.
 
 ## Package responsibilities
 
@@ -32,8 +32,9 @@ HTTP and execution metrics from `pkg/api/router.go`. See [observability.md](obse
 
 ### `pkg/api` — HTTP handlers
 
-- **`router.go` / `dispatch.go`** — API mode: TA dispatch; `ResolveIdentity` before audit/execution — [identity bridge](identity-bridge.md).
-- **`breakglass.go` / `breakglass_service.go` / `breakglass_workflow.go`** — Break-glass HTTP on same router.
+- **`router.go`** — API mode route registration; pillar handlers in `action_*.go` and `breakglass_*.go`.
+- **`action_run.go` / `action_catalog.go` / `action_execution.go` / `action_artifact.go`** — Trusted Action catalog, dispatch (`handleActionRun`), runs, artifacts.
+- **`breakglass_catalog.go` / `breakglass_request.go` / `breakglass_workflow.go` / `breakglass_service.go`** — Break-glass catalog and request lifecycle on the same router.
 - **`access.go` / `access_breakglass.go`** — Access mode: sessions, targets, laptop approve/reject.
 
 ### `pkg/handler` — Lambda event router

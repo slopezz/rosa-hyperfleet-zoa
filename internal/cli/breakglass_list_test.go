@@ -30,30 +30,6 @@ func TestListBreakglass_WhenCalled_ItShouldSetMineTrue(t *testing.T) {
 	}
 }
 
-func TestListBreakglassHistory_WhenCalled_ItShouldNotSetMine(t *testing.T) {
-	mock := &mockClient{
-		listBreakglassFn: func(_ context.Context, params *client.BreakglassListParams) (*client.BreakglassRequestList, error) {
-			if params.Mine {
-				t.Fatal("history must not set mine=true")
-			}
-			if params.Operator != "alice" {
-				t.Fatalf("expected operator filter, got %q", params.Operator)
-			}
-			return &client.BreakglassRequestList{Items: []client.BreakglassRequest{}}, nil
-		},
-	}
-	global := newMockGlobalOpts(mock)
-	err := listBreakglassRequests(context.Background(), global, breakglassListOpts{
-		fleetView: true,
-		operator:  "alice",
-		since:     "24h",
-		limit:     50,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
 func TestPrintBreakglassRequestTable_WhenWide_ItShouldUseUppercaseExtraHeaders(t *testing.T) {
 	list := &client.BreakglassRequestList{
 		Count: 1,
@@ -74,7 +50,7 @@ func TestPrintBreakglassRequestTable_WhenWide_ItShouldUseUppercaseExtraHeaders(t
 	}
 	os.Stdout = w
 	global := &GlobalOptions{OutputFormat: output.FormatWide}
-	err = printBreakglassRequestTable(global, list, false)
+	err = printBreakglassRequestTable(global, list, true)
 	_ = w.Close()
 	os.Stdout = old
 	var buf bytes.Buffer
@@ -88,6 +64,9 @@ func TestPrintBreakglassRequestTable_WhenWide_ItShouldUseUppercaseExtraHeaders(t
 	}
 	if !strings.Contains(out, "REQ_SESSION_ID") {
 		t.Fatalf("expected REQ_SESSION_ID header, got:\n%s", out)
+	}
+	if !strings.Contains(out, "OPERATOR") {
+		t.Fatalf("wide mine list should include OPERATOR like session list, got:\n%s", out)
 	}
 }
 
@@ -110,7 +89,7 @@ func TestPrintBreakglassRequestTable_WhenMine_ItShouldRenderRows(t *testing.T) {
 	}
 	os.Stdout = w
 	global := &GlobalOptions{}
-	err = printBreakglassRequestTable(global, list, false)
+	err = printBreakglassRequestTable(global, list, true)
 	_ = w.Close()
 	os.Stdout = old
 	var buf bytes.Buffer

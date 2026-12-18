@@ -49,6 +49,8 @@ const (
 func NewRootCommand() *cobra.Command {
 	opts := &GlobalOptions{}
 
+	// zoa-cli-phase-b: trim root Long help — drop the "(legacy: zoa action run, …)" line when compat commands go.
+
 	cmd := &cobra.Command{
 		Use:   "zoa",
 		Short: "ZOA — Zero Operator Access CLI",
@@ -65,7 +67,9 @@ region (disables failover). Use --access-url and --invoker-role-arn together on 
 and session only to skip Central deployment SSM autodiscovery (uncommon).
 
 Inside the boundary — Trusted Actions (API Lambda; ZOA_API_URL is set on the task):
-  zoa run <action> --reason ROSAENG-1234 ...
+  zoa action catalog
+  zoa action run <action> --reason ROSAENG-1234 ...
+  zoa action list / history / get / output / logs / download
 
 Discovery and session commands resolve the Access Lambda from the deployment name,
 assume the invoker role, and call the Access API. ECS Exec uses scoped credentials
@@ -147,6 +151,10 @@ All requests use your default AWS credential chain (SigV4).`,
 	rejectCmd := newRejectCommand(opts)
 	rejectCmd.GroupID = cmdGroupBoundary
 
+	actionCmd := newActionCommand(opts)
+	actionCmd.GroupID = cmdGroupTA
+
+	// zoa-cli-phase-b-remove: legacy root TA commands (see action_compat.go).
 	runCmd := newRunCommand(opts)
 	runCmd.GroupID = cmdGroupTA
 
@@ -170,6 +178,7 @@ All requests use your default AWS credential chain (SigV4).`,
 
 	describeCmd := newDescribeCommand(opts)
 	describeCmd.GroupID = cmdGroupTA
+	// zoa-cli-phase-b-remove end
 
 	auditCmd := newAuditCommand(opts)
 	auditCmd.GroupID = cmdGroupAudit
@@ -187,14 +196,15 @@ All requests use your default AWS credential chain (SigV4).`,
 		breakglassCmd,
 		approveCmd,
 		rejectCmd,
-		runCmd,
-		getCmd,
-		outputCmd,
-		logsCmd,
-		downloadCmd,
-		runsCmd,
-		actionsCmd,
-		describeCmd,
+		actionCmd,
+		runCmd,      // zoa-cli-phase-b-remove
+		getCmd,      // zoa-cli-phase-b-remove
+		outputCmd,   // zoa-cli-phase-b-remove
+		logsCmd,     // zoa-cli-phase-b-remove
+		downloadCmd, // zoa-cli-phase-b-remove
+		runsCmd,     // zoa-cli-phase-b-remove
+		actionsCmd,  // zoa-cli-phase-b-remove
+		describeCmd, // zoa-cli-phase-b-remove
 		auditCmd,
 		versionCmd,
 		completionCmd,

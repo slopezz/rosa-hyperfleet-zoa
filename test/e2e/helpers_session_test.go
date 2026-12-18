@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
@@ -57,6 +58,32 @@ func sessionE2EEnabled() bool {
 func skipUnlessSessionE2E() {
 	if !sessionE2EEnabled() {
 		ginkgo.Skip(sessionplane.SessionE2ESkipMessage)
+	}
+}
+
+const sessionGetProbeRawID = "__zoa_e2e_session_get_probe__"
+
+func accessSessionGetFromCLIOutput(out string, runErr error) bool {
+	if runErr == nil {
+		return false
+	}
+	combined := out
+	if runErr != nil {
+		combined += "\n" + runErr.Error()
+	}
+	return strings.Contains(combined, "session not found")
+}
+
+func TestAccessSessionGetFromCLIOutput_WhenSessionNotFound_ItShouldReturnTrue(t *testing.T) {
+	out := "getting session: access API: session not found (HTTP 404)"
+	if !accessSessionGetFromCLIOutput(out, fmt.Errorf("exit status 1")) {
+		t.Fatal("expected supported Access with session get route")
+	}
+}
+
+func TestAccessSessionGetFromCLIOutput_WhenSuccess_ItShouldReturnFalse(t *testing.T) {
+	if accessSessionGetFromCLIOutput(`{"session_id":"x"}`, nil) {
+		t.Fatal("success should not mean route probe passed")
 	}
 }
 

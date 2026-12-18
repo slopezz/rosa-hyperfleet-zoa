@@ -17,7 +17,6 @@ import (
 
 type breakglassListOpts struct {
 	mine         bool
-	fleetView    bool
 	target       string
 	profile      string
 	operator     string
@@ -51,47 +50,42 @@ func listBreakglassRequests(ctx context.Context, global *GlobalOptions, opts bre
 	if err != nil {
 		return err
 	}
-	return printBreakglassRequestTable(global, list, opts.fleetView)
+	return printBreakglassRequestTable(global, list, opts.mine)
+}
+
+func registerBreakglassListFlags(cmd *cobra.Command, opts *breakglassListOpts, defaultLimit int) {
+	cmd.Flags().StringVarP(&opts.target, "target", "t", "", "Filter by target cluster (default: all targets in deployment)")
+	cmd.Flags().StringVar(&opts.profile, "profile", "", "Filter by break-glass profile (e.g. kube_read)")
+	cmd.Flags().StringVar(&opts.since, "since", "24h", "Start of time window (duration: 1h, 7d; date: 2026-08-25; RFC3339)")
+	cmd.Flags().StringVar(&opts.until, "until", "", "End of time window (same formats as --since; default: now)")
+	cmd.Flags().StringVar(&opts.status, "status", "", "Filter by lifecycle status (pending, active, expired, denied)")
+	cmd.Flags().StringVar(&opts.approval, "approval", "", "Filter by approval outcome (pending, approved, rejected)")
+	cmd.Flags().StringVar(&opts.decidedBy, "decided-by", "", "Filter by approver/rejecter (peer decisions)")
+	cmd.Flags().StringVar(&opts.decidedSince, "decided-since", "", "Only rows decided on/after this time (duration or RFC3339)")
+	cmd.Flags().IntVar(&opts.limit, "limit", defaultLimit, "Max results (max 200)")
+}
+
+func registerBreakglassHistoryFlags(cmd *cobra.Command, opts *breakglassListOpts, defaultLimit int) {
+	registerBreakglassListFlags(cmd, opts, defaultLimit)
+	cmd.Flags().StringVar(&opts.operator, "operator", "", "Filter by operator")
 }
 
 func newBreakglassListCommand(global *GlobalOptions) *cobra.Command {
-	var since, until, status, approval, decidedBy, decidedSince, target, profile string
-	var limit int
+	opts := &breakglassListOpts{mine: true}
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List your break-glass requests",
-		Long: `List your break-glass requests on this deployment (mine=true). Not audited — same idea as zoa session list.
+		Long: helpListVsHistory + `
 
-Lists RC and MC targets in the shared break-glass table unless --target is set (same as zoa runs).
-
-Use 'zoa breakglass history' for fleet-wide audit across all operators.`,
+Lists RC and MC targets unless --target is set.`,
 		Example: `  zoa breakglass list
   zoa breakglass list --since 7d --status pending
   zoa breakglass list -t regional -o wide`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return listBreakglassRequests(cmd.Context(), global, breakglassListOpts{
-				mine:         true,
-				target:       target,
-				profile:      profile,
-				since:        since,
-				until:        until,
-				status:       status,
-				approval:     approval,
-				decidedBy:    decidedBy,
-				decidedSince: decidedSince,
-				limit:        limit,
-			})
+			return listBreakglassRequests(cmd.Context(), global, *opts)
 		},
 	}
-	cmd.Flags().StringVarP(&target, "target", "t", "", "Filter by target cluster (default: all targets in deployment)")
-	cmd.Flags().StringVar(&profile, "profile", "", "Filter by break-glass profile (e.g. kube_read)")
-	cmd.Flags().StringVar(&since, "since", "24h", "Start of time window (duration: 1h, 7d; date: 2026-08-25; RFC3339)")
-	cmd.Flags().StringVar(&until, "until", "", "End of time window (same formats as --since; default: now)")
-	cmd.Flags().StringVar(&status, "status", "", "Filter by lifecycle status (pending, active, expired, denied)")
-	cmd.Flags().StringVar(&approval, "approval", "", "Filter by approval outcome (pending, approved, rejected)")
-	cmd.Flags().StringVar(&decidedBy, "decided-by", "", "Filter by approver/rejecter (peer decisions)")
-	cmd.Flags().StringVar(&decidedSince, "decided-since", "", "Only rows decided on/after this time (duration or RFC3339)")
-	cmd.Flags().IntVar(&limit, "limit", 50, "Max results (max 200)")
+	registerBreakglassListFlags(cmd, opts, 50)
 	return cmd
 }
 
@@ -235,7 +229,7 @@ func breakglassTimeLeftShort(until string) string {
 	return fmt.Sprintf("%dh", h)
 }
 
-func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassRequestList, fleet bool) error {
+func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassRequestList, mine bool) error {
 	if global.OutputFormat == output.FormatJSON {
 		return output.JSON(os.Stdout, list)
 	}
@@ -245,10 +239,11 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 	}
 
 	wide := global.OutputFormat == output.FormatWide
+	showOperator := listTableShowOperator(wide, mine)
 	tw := output.NewTable(os.Stdout)
 
 	rowHeader := "CREATED\tID\tPROFILE\tTARGET\tSTATUS\tAPPROVAL\tREQUEST_EXPIRES\tGRANT_EXPIRES\tACTIVATIONS\tREASON"
-	if fleet {
+	if showOperator {
 		rowHeader = "CREATED\tOPERATOR\tID\tPROFILE\tTARGET\tSTATUS\tAPPROVAL\tREQUEST_EXPIRES\tGRANT_EXPIRES\tACTIVATIONS\tREASON"
 	}
 	if wide {
@@ -269,7 +264,7 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 		grantExp := formatBreakglassTime(r.GrantExpiresAt)
 		activations := breakglassActivationsSummary(r)
 		reason := output.Truncate(output.Dash(r.Reason), 40)
-		if !wide && !fleet {
+		if !wide && mine {
 			reason = output.Truncate(output.Dash(r.Reason), 30)
 		}
 
@@ -280,7 +275,7 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 			row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
 				created, requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
 			)
-			if fleet {
+			if showOperator {
 				row = fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
 					created, output.Dash(r.Operator), requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
 				)
@@ -297,7 +292,7 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 			continue
 		}
 
-		if fleet {
+		if showOperator {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 				created, output.Dash(r.Operator), requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
 			)

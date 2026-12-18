@@ -1,6 +1,6 @@
 # Trusted Actions
 
-Default operator path inside a boundary session: **`zoa actions`** → **`zoa describe`** → **`zoa run`**.
+Default operator path inside a boundary session: **`zoa action catalog`** → **`zoa action describe`** → **`zoa action run`**.
 
 | Document                                                                                            | Audience                                |
 | --------------------------------------------------------------------------------------------------- | --------------------------------------- |
