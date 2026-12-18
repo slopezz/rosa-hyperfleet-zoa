@@ -3,7 +3,8 @@
 | Field            | Value                                                                                                                                      |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Status**       | Proposal (engineering epic — not implemented)                                                                                              |
-| **Last updated** | 2025-12-15                                                                                                                                 |
+| **Last updated** | 2025-12-18                                                                                                                                 |
+| **Jira epic**    | ROSAENG-60292 — draft child stories in [approval-workflow-epic-jira.md](approval-workflow-epic-jira.md)                                    |
 | **Related**      | [Approval workflow (today)](approval-workflow.md) · [Gist (target authZ)](https://gist.github.com/jmelis/cf4d564ff34909f208557315fd71eed0) |
 
 This document captures **decisions we want to make** and **a direction for implementation**. It supplements [approval-workflow.md](approval-workflow.md), which describes what is already in the tree. Nothing here is a frozen contract until the epic lands and docs are updated accordingly.
@@ -18,10 +19,21 @@ This document captures **decisions we want to make** and **a direction for imple
 
 ## Non-goals (initial epic)
 
-- Web UI, notification platform, or chat bot as authorization.
+- Web UI or separate approval product surface.
+- **Approval notifications (v1)** — no Slack, email, or PagerDuty when something waits on peers. The requester asks a colleague out-of-band.
 - Global Red Hat employee directory.
 - IAM Identity Center as a hard dependency (keep a pluggable **directory provider** interface).
 - Auto-executing TA or break-glass on approve (see [Execution after approval](#execution-after-approval)).
+
+## Product decisions (2025-12-18)
+
+| Topic                    | Decision                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Approver UX**          | When create/run returns **approval required**, the API includes a **copy-paste hint** — a ready-made CLI line. **Primary path:** laptop → **Access** (`zoa action approve <deployment>/<execution-id>` / `zoa breakglass approve <deployment>/<request-id>`). Boundary → **API** with pillar commands is also supported.                                                                                                |
+| **CLI pillars**          | Approve/reject live under **`zoa action …`** and **`zoa breakglass …`** (not root `zoa approve` with a type flag) so Access/API know store and pillar without UUID table probes. Align TA under `zoa action` before peer approval ships ([ROSAENG-60292](approval-workflow-epic-jira.md)).                                                                                                                              |
+| **Access Lambda**        | Today Access owns sessions, targets, and deployments. Extend the **Access route surface** for approve/reject on **both** break-glass and TA (same per-mode allowlisting as existing Access handlers). Most approvers use laptop/Access.                                                                                                                                                                                 |
+| **Platform environment** | Seaplane GitOps sets tier per deployment (`eph-dev`, `eph-ci`, `int`, `stage`, `prot`, …). Central-account **deployment/target registry** (SSM) carries **`environment`** per entry. **`session_start`** copies it onto the **session** for policy context. Catalog rules may allow **self-approval** in lower/non-prod tiers and forbid it in production — ephemeral CI can exercise the full flow with one principal. |
+| **Audit fields**         | Peer decisions record **`decided_by`**, **`decided_at`**, and directory metadata used at decision time (see shared row model below).                                                                                                                                                                                                                                                                                    |
 
 ## Current baseline (code)
 
@@ -268,16 +280,14 @@ ZOA CLI quality is a product differentiator. **Approval must feel like the rest 
 | **Boundary (API)**  | **Single deployment** — implied by boundary context (`ZOA_DEPLOYMENT_NAME` / `ZOA_API_URL`). Approver is someone who can Exec into **that** deployment’s VPC.                                                                                                                              | Same deployment: may approve **other targets** in that deployment (e.g. MC grant while sitting in RC boundary, or vice versa), subject to IAM and row `target_cluster` rules — **not** required to match the approver’s current boundary target. |
 | **Out of scope**    | Laptop cannot approve deployment B while only holding credentials for env A. Boundary cannot approve another deployment’s requests without starting a session there.                                                                                                                       |                                                                                                                                                                                                                                                  |
 
-### CLI UX goal: one verb, two spellings of the same ID
+### CLI UX goal: pillar commands, two spellings of the same ID
 
-Always **`zoa approve`** and **`zoa reject`** (no separate break-glass-only approve tree on boundary if we can avoid it).
+**Epic choice (Dec 2025):** use **`zoa action approve|reject`** and **`zoa breakglass approve|reject`** so the CLI family matches Access/API routing. Root `zoa approve` may remain briefly as compat only.
 
-**Kind** is always explicit: `breakglass` | `execution` (path segment, not guessed).
-
-| Context  | Approve                                | Reject                                |
-| -------- | -------------------------------------- | ------------------------------------- |
-| Laptop   | `zoa approve <deployment>/<kind>/<id>` | `zoa reject <deployment>/<kind>/<id>` |
-| Boundary | `zoa approve <kind>/<id>`              | `zoa reject <kind>/<id>`              |
+| Context  | Trusted Action                         | Break-glass                                        |
+| -------- | -------------------------------------- | -------------------------------------------------- |
+| Laptop   | `zoa action approve <deployment>/<id>` | `zoa breakglass approve <deployment>/<request-id>` |
+| Boundary | `zoa action approve <execution-id>`    | `zoa breakglass approve <request-id>`              |
 
 - Boundary commands talk to **API** (deployment already scoped).
 - Laptop commands talk to **Access**; leading `deployment/` is the same **routing prefix** as `zoa session terminate <deployment>/<id>` — not part of grant identity.
@@ -369,4 +379,4 @@ Peer-approval e2e needs **two** authenticated principals (requester ≠ approver
 
 ## Summary
 
-We can ship peer approval **before Identity Center** with a **static roster** (Git → central S3) and **internal RC SSM** feeding **seaplane** Lambda env, plus **`ZOA_APPROVAL_DIRECTOR_UIDS`** and **`ZOA_PLATFORM_ENVIRONMENT`** for policy merge per tier. **Cross-account S3 read** from RC/MC Lambdas is the main infra loop with internal. **No Worker auto-dispatch on approve** — TA runs only after **`zoa run --execution-id <uuid>`** (params frozen on the row). Shared **`pkg/approval`**, unified **`zoa approve`/`reject`**, and explicit HTTP `{kind}` routes keep laptop/boundary UX aligned with break-glass **activate**.
+We can ship peer approval **before Identity Center** with a **static roster** (Git → central S3) and **internal RC SSM** feeding **seaplane** Lambda env, plus **`ZOA_APPROVAL_DIRECTOR_UIDS`** and **`ZOA_PLATFORM_ENVIRONMENT`** for policy merge per tier. **Cross-account S3 read** from RC/MC Lambdas is the main infra loop with internal. **No notifications in v1** — copy-paste hints plus manual peer outreach. **No Worker auto-dispatch on approve** — TA runs only after an explicit second step (e.g. **`zoa action run --execution-id <uuid>`**, params frozen on the row). Shared **`pkg/approval`**, **pillar approve/reject**, session **environment** from central registry, and explicit HTTP routes keep laptop (Access) and boundary (API) aligned with break-glass **activate**. Jira breakdown: [approval-workflow-epic-jira.md](approval-workflow-epic-jira.md).
