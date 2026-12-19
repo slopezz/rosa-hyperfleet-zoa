@@ -22,13 +22,13 @@ func TestListActionExecutions_WhenHistory_ItShouldNotSetMine(t *testing.T) {
 		if query.Get("mine") == "true" {
 			t.Fatal("history must not set mine=true")
 		}
-		if query.Get("operator") != "alice" {
+		if query.Get("operator") != "slopezma" {
 			t.Fatalf("expected operator filter, got %q", query.Get("operator"))
 		}
 		return &client.ExecutionList{Items: []client.Execution{}}, nil
 	}
 	global := newMockGlobalOpts(mock)
-	opts := &actionListOpts{mine: false, operator: "alice", limit: 20}
+	opts := &actionListOpts{mine: false, operator: "slopezma", limit: 20}
 	if err := listActionExecutions(context.Background(), global, opts); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestListActionExecutions_WhenHistoryTable_ItShouldIncludeOperatorColumn(t *
 	mock.listExecutionsFn = func(_ context.Context, _ url.Values) (*client.ExecutionList, error) {
 		return &client.ExecutionList{
 			Items: []client.Execution{{
-				ID: "exec-hist-1", Action: "get_pods", Operator: "alice", TargetCluster: "regional",
+				ID: "exec-hist-1", Action: "get_pods", Operator: "slopezma", TargetCluster: "regional",
 				Status: "succeeded", Scope: "kube", CreatedAt: &now,
 			}},
 			Count: 1,
@@ -79,7 +79,7 @@ func TestListSessions_WhenHistory_ItShouldNotSetMine(t *testing.T) {
 			if query.Get("mine") != "" {
 				t.Fatal("history must not set mine=true")
 			}
-			if query.Get("operator") != "alice" {
+			if query.Get("operator") != "slopezma" {
 				t.Fatalf("expected operator filter, got %q", query.Get("operator"))
 			}
 			return &client.SessionList{Items: []client.Session{}}, nil
@@ -89,7 +89,7 @@ func TestListSessions_WhenHistory_ItShouldNotSetMine(t *testing.T) {
 	err := listSessions(context.Background(), global, sessionListOpts{
 		deployment: "us-east-1",
 		mine:       false,
-		operator:   "alice",
+		operator:   "slopezma",
 		since:      "24h",
 		limit:      50,
 	})
@@ -101,7 +101,7 @@ func TestListSessions_WhenHistory_ItShouldNotSetMine(t *testing.T) {
 func TestPrintSessionTable_WhenHistory_ItShouldIncludeOperatorColumn(t *testing.T) {
 	list := &client.SessionList{
 		Items: []client.Session{{
-			SessionID: "sess-1", Operator: "alice", TargetCluster: "regional",
+			SessionID: "sess-1", Operator: "slopezma", TargetCluster: "regional",
 			Status: "active", Reason: "TEST-1",
 		}},
 		Count: 1,
@@ -115,7 +115,7 @@ func TestPrintSessionTable_WhenHistory_ItShouldIncludeOperatorColumn(t *testing.
 	if !strings.Contains(out, "OPERATOR") {
 		t.Fatalf("history table should include OPERATOR column, got:\n%s", out)
 	}
-	if !strings.Contains(out, "alice") {
+	if !strings.Contains(out, "slopezma") {
 		t.Fatalf("expected operator row value, got:\n%s", out)
 	}
 }
@@ -126,7 +126,7 @@ func TestListBreakglass_WhenHistory_ItShouldNotSetMine(t *testing.T) {
 			if params.Mine {
 				t.Fatal("history must not set mine=true")
 			}
-			if params.Operator != "alice" {
+			if params.Operator != "slopezma" {
 				t.Fatalf("expected operator filter, got %q", params.Operator)
 			}
 			return &client.BreakglassRequestList{Items: []client.BreakglassRequest{}}, nil
@@ -135,7 +135,7 @@ func TestListBreakglass_WhenHistory_ItShouldNotSetMine(t *testing.T) {
 	global := newMockGlobalOpts(mock)
 	err := listBreakglassRequests(context.Background(), global, breakglassListOpts{
 		mine:     false,
-		operator: "alice",
+		operator: "slopezma",
 		since:    "24h",
 		limit:    50,
 	})
@@ -148,7 +148,7 @@ func TestPrintBreakglassRequestTable_WhenHistory_ItShouldIncludeOperatorColumn(t
 	list := &client.BreakglassRequestList{
 		Count: 1,
 		Items: []client.BreakglassRequest{{
-			RequestID: "req-hist-1", Operator: "alice", Profile: "kube_read",
+			RequestID: "req-hist-1", Operator: "slopezma", Profile: "kube_read",
 			TargetCluster: "regional", Status: "active", Reason: "ROSAENG-1",
 			CreatedAt: "2026-01-15T10:00:00Z",
 		}},
@@ -172,7 +172,7 @@ func TestPrintBreakglassRequestTable_WhenHistory_ItShouldIncludeOperatorColumn(t
 	if !strings.Contains(out, "OPERATOR") {
 		t.Fatalf("history table should include OPERATOR column, got:\n%s", out)
 	}
-	if !strings.Contains(out, "alice") {
+	if !strings.Contains(out, "slopezma") {
 		t.Fatalf("expected operator in row, got:\n%s", out)
 	}
 }

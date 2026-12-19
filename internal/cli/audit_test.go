@@ -26,7 +26,7 @@ func TestListAudit_WhenEntriesExist_ItShouldReturnNilError(t *testing.T) {
 						Method:        "POST",
 						Path:          "/api/v0/trusted-actions/get_pods/run",
 						StatusCode:    200,
-						Operator:      "arn:aws:iam::123456:user/slopezma",
+						Operator:      "slopezma",
 						Action:        "get_pods",
 						TargetCluster: "mc-useast1-1",
 						Reason:        "TEST-12345",

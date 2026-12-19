@@ -31,7 +31,7 @@ func TestAPIEnforcesActionListMine_WhenProbeReturnsConflict_ItShouldBeTrue(t *te
 func TestActionListQueryCompat_WhenMineNotEnforced_ItShouldUseOperatorFilter(t *testing.T) {
 	mock := &mockClient{
 		baseURL:     "https://old-api.test/",
-		operatorARN: "arn:aws:sts::1:assumed-role/sre-role/alice",
+		operatorARN: "arn:aws:sts::1:assumed-role/sre-role/slopezma",
 	}
 	seedAPIEnforcesActionListMine(mock.baseURL, false)
 
@@ -40,13 +40,13 @@ func TestActionListQueryCompat_WhenMineNotEnforced_ItShouldUseOperatorFilter(t *
 	if q.Get("mine") != "" {
 		t.Fatalf("expected mine removed on old API, got %q", q.Get("mine"))
 	}
-	if q.Get("operator") != "alice" {
-		t.Fatalf("expected operator=alice, got %q", q.Get("operator"))
+	if q.Get("operator") != "slopezma" {
+		t.Fatalf("expected operator=slopezma, got %q", q.Get("operator"))
 	}
 }
 
 func TestGetSessionWithCompat_WhenGetMissingRoute_ItShouldFindViaList(t *testing.T) {
-	want := &client.Session{SessionID: "sess-1", Operator: "alice", Status: "active"}
+	want := &client.Session{SessionID: "sess-1", Operator: "slopezma", Status: "active"}
 	mock := &mockClient{
 		getSessionFn: func(_ context.Context, id string) (*client.Session, error) {
 			return nil, &client.APIError{Code: "not_found", Reason: "404 Not Found", HTTPStatus: 404}

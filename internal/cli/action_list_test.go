@@ -47,7 +47,7 @@ func TestListActionExecutions_WhenMineTable_ItShouldOmitOperatorColumn(t *testin
 	mock.listExecutionsFn = func(_ context.Context, _ url.Values) (*client.ExecutionList, error) {
 		return &client.ExecutionList{
 			Items: []client.Execution{{
-				ID: "exec-1", Action: "get_pods", Operator: "alice", TargetCluster: "regional",
+				ID: "exec-1", Action: "get_pods", Operator: "slopezma", TargetCluster: "regional",
 				Status: "succeeded", Scope: "kube", CreatedAt: &now,
 			}},
 			Count: 1,

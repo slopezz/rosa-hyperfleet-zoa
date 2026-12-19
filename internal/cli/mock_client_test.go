@@ -44,7 +44,7 @@ func (m *mockClient) OperatorARN() string {
 	if m.operatorARN != "" {
 		return m.operatorARN
 	}
-	return "arn:aws:sts::123456789012:assumed-role/sre-role/alice"
+	return "arn:aws:sts::123456789012:assumed-role/sre-role/slopezma"
 }
 
 func (m *mockClient) Dispatch(ctx context.Context, action string, req *client.DispatchRequest) (*client.DispatchResponse, error) {
