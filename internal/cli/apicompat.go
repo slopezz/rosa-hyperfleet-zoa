@@ -13,8 +13,8 @@ import (
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
 )
 
-// zoa-cli-phase-b: delete this entire file (CLI fallbacks during Lambda/CLI rollout skew).
-// Grep repo for "zoa-cli-phase-b" for remaining wiring and tests.
+// API fallbacks when a new CLI talks to older Lambdas (seaplane e2e: CLI @ main, images lag).
+// session get on Access; action list mine=true on API. Not used for in-boundary `zoa run`.
 
 const (
 	actionListMineProbeOperator = "__zoa_cli_mine_support_probe__"

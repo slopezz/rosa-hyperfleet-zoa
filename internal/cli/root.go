@@ -49,8 +49,6 @@ const (
 func NewRootCommand() *cobra.Command {
 	opts := &GlobalOptions{}
 
-	// zoa-cli-phase-b: trim root Long help — drop the "(legacy: zoa action run, …)" line when compat commands go.
-
 	cmd := &cobra.Command{
 		Use:   "zoa",
 		Short: "ZOA — Zero Operator Access CLI",
@@ -154,31 +152,9 @@ All requests use your default AWS credential chain (SigV4).`,
 	actionCmd := newActionCommand(opts)
 	actionCmd.GroupID = cmdGroupTA
 
-	// zoa-cli-phase-b-remove: legacy root TA commands (see action_compat.go).
+	// Legacy `zoa run` for old boundary images (see action_compat.go).
 	runCmd := newRunCommand(opts)
 	runCmd.GroupID = cmdGroupTA
-
-	getCmd := newGetCommand(opts)
-	getCmd.GroupID = cmdGroupTA
-
-	outputCmd := newOutputCommand(opts)
-	outputCmd.GroupID = cmdGroupTA
-
-	logsCmd := newLogsCommand(opts)
-	logsCmd.GroupID = cmdGroupTA
-
-	downloadCmd := newDownloadCommand(opts)
-	downloadCmd.GroupID = cmdGroupTA
-
-	runsCmd := newRunsCommand(opts)
-	runsCmd.GroupID = cmdGroupTA
-
-	actionsCmd := newActionsCommand(opts)
-	actionsCmd.GroupID = cmdGroupTA
-
-	describeCmd := newDescribeCommand(opts)
-	describeCmd.GroupID = cmdGroupTA
-	// zoa-cli-phase-b-remove end
 
 	auditCmd := newAuditCommand(opts)
 	auditCmd.GroupID = cmdGroupAudit
@@ -197,14 +173,7 @@ All requests use your default AWS credential chain (SigV4).`,
 		approveCmd,
 		rejectCmd,
 		actionCmd,
-		runCmd,      // zoa-cli-phase-b-remove
-		getCmd,      // zoa-cli-phase-b-remove
-		outputCmd,   // zoa-cli-phase-b-remove
-		logsCmd,     // zoa-cli-phase-b-remove
-		downloadCmd, // zoa-cli-phase-b-remove
-		runsCmd,     // zoa-cli-phase-b-remove
-		actionsCmd,  // zoa-cli-phase-b-remove
-		describeCmd, // zoa-cli-phase-b-remove
+		runCmd,
 		auditCmd,
 		versionCmd,
 		completionCmd,
