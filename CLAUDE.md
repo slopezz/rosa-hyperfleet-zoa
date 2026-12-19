@@ -61,7 +61,7 @@ Start at **`docs/README.md`**. Do not duplicate long architecture in agent promp
 
 | Path                                                                     | Purpose                                                                                                                                                       |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cmd/zoa/`                                                               | CLI (`session`, `run`, `audit`, …)                                                                                                                            |
+| `cmd/zoa/`                                                               | CLI (`session`, `action`, `breakglass`, `audit`, …)                                                                                                           |
 | `cmd/zoa-lambda/`                                                        | Lambda entry (`HANDLER_MODE=api\|worker\|access`)                                                                                                             |
 | `cmd/zoa-runner/`                                                        | Async Job entrypoint in target EKS                                                                                                                            |
 | `internal/cli/`                                                          | Cobra wiring (TA: action pillar (`action.go`, `action_*.go`); sessions: `session.go` + `session_<cmd>.go`; break-glass: `breakglass.go` + `breakglass_<cmd>.go`) |
