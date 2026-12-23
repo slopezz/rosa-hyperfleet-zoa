@@ -2,8 +2,8 @@
 
 | Field            | Value                                                                                                                                                                                                                                           |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**       | Proposal (engineering epic — not implemented)                                                                                                                                                                                                   |
-| **Last updated** | 2025-12-18                                                                                                                                                                                                                                      |
+| **Status**       | Proposal + **interim infra in progress** (static central S3 directory; approval logic in ZOA still epic work)                                                                                                                                   |
+| **Last updated** | 2025-12-23                                                                                                                                                                                                                                      |
 | **Tracking**     | Jira epic **ROSAENG-60292** (paste from local drafts; not stored in this repo)                                                                                                                                                                  |
 | **Related**      | [Approval workflow (today)](approval-workflow.md) · [Gist (target authZ)](https://gist.github.com/jmelis/cf4d564ff34909f208557315fd71eed0) · [ROSAENG-74932](https://redhat.atlassian.net/browse/ROSAENG-74932) (IC operator access — deferred) |
 
@@ -17,12 +17,27 @@ This document captures **decisions we want to make** and **a direction for imple
 4. **Usable laptop and boundary paths** — approvers on the laptop talk to **Access**; approvers inside a boundary talk to **API** for that deployment. Routing must be **obvious from the CLI**, not table probing by UUID.
 5. **Interim org data without IAM Identity Center** — a **minimal, environment-scoped** employee snapshot for approver eligibility until IdC/Rover integration is available.
 
+## Interim directory bootstrap (explicitly temporary)
+
+This epic **does not** wait on IAM Identity Center. Until IdC is the org source of truth:
+
+| Aspect             | v1 (now)                                                                                                     | Later (IdC)                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| **Purpose**        | Unblock **approval workflow E2E** and `pkg/approval` policy development                                      | Production workforce + hierarchy from IdC/IGA                            |
+| **Directory**      | **Static** JSON — **current Seaplane operator team only**, edited by engineers in **rosa-seaplane-internal** | Directory **provider** reads Identity Center (or mapped SCIM attributes) |
+| **Automation**     | **None** — no LDAP export jobs, no CI directory sync, no auto-updates from HR                                | IdC/IGA provisioning owns user lifecycle                                 |
+| **Storage**        | Private **central** S3 (account-regional): `rosa-seaplane-zoa-approval-directory-<control_account_id>-us-east-1-an` / `directory.json` | Provider implementation detail; S3 path likely retired                   |
+| **Handoff**        | Central SSM `/infra/zoa/approval-directory/root_approver_uids` only → seaplane pipelines; bucket/key/region **derived by convention** in Terraform | Same **provider interface** in code; swap backend only                   |
+| **SSM `provider`** | `static-s3`                                                                                                  | e.g. `identity_center`                                                   |
+
+The **approval pillar** (CLI routing, Dynamo columns, policy engine, fail-closed checks) is the durable design. The **directory backend** (today: one S3 object) is deliberately the **easy piece to interchange** — keep a small `DirectoryProvider` (or equivalent) boundary in `pkg/approval` so static S3 and future IdC share approve/reject UX.
+
 ## Non-goals (initial epic)
 
 - Web UI or separate approval product surface.
 - **Approval notifications (v1)** — no Slack, email, or PagerDuty when something waits on peers. The requester asks a colleague out-of-band.
 - Global Red Hat employee directory.
-- IAM Identity Center as a hard dependency for **approval** (keep a pluggable **directory provider** interface; v1 uses interim S3 roster).
+- IAM Identity Center as a hard dependency for **approval** (keep a pluggable **directory provider** interface; v1 uses interim static S3 directory).
 - **IAM Identity Center for central ZOA operator login** ([ROSAENG-74932](https://redhat.atlassian.net/browse/ROSAENG-74932)) — design started in [this comment](https://redhat.atlassian.net/browse/ROSAENG-74932?focusedCommentId=19738639) and [rosa-enhancements PR #100](https://github.com/openshift-online/rosa-enhancements/pull/100); **not pursuing for now** because it needs **RH IT** (IBM IGA / SCIM), **FinOps / AWS payer account owners** (rh-control, osd-staging-1), org policies, and related security stakeholders — unrelated blocker to shipping peer approval on today’s SAML/`rh-aws-saml-login` path.
 - Auto-executing TA or break-glass on approve (see [Execution after approval](#execution-after-approval)).
 
@@ -54,7 +69,7 @@ We intend to **replace** provisional UUID probing with **pillar-explicit** routi
 
 ### IAM Identity Center (operator access) — related work, deferred
 
-**Distinct from the approval roster:** [ROSAENG-74932](https://redhat.atlassian.net/browse/ROSAENG-74932) and [rosa-enhancements PR #100](https://github.com/openshift-online/rosa-enhancements/pull/100) describe replacing RH SSO / per-central SAML with **rh-control IAM Identity Center**, IBM **IGA → SCIM**, a **ZOA hub** account, and CLI **`zoa --environment`** for workforce central credentials. That thread was opened in [Jira comment 19738639](https://redhat.atlassian.net/browse/ROSAENG-74932?focusedCommentId=19738639) on ROSAENG-74932.
+**Distinct from the approval employee directory:** [ROSAENG-74932](https://redhat.atlassian.net/browse/ROSAENG-74932) and [rosa-enhancements PR #100](https://github.com/openshift-online/rosa-enhancements/pull/100) describe replacing RH SSO / per-central SAML with **rh-control IAM Identity Center**, IBM **IGA → SCIM**, a **ZOA hub** account, and CLI **`zoa --environment`** for workforce central credentials. That thread was opened in [Jira comment 19738639](https://redhat.atlassian.net/browse/ROSAENG-74932?focusedCommentId=19738639) on ROSAENG-74932.
 
 **Status:** exploratory / stakeholder doc only — **we are not merging or executing that path yet.** It depends on other teams (**RH IT**, **AWS payer account owners** on rh-control and osd-staging-1, FinOps SCP inputs, HP Security). **ROSAENG-60292** (peer approval) does **not** wait on IC login landing.
 
@@ -71,58 +86,49 @@ The snapshot is **organizational policy input**, not authentication.
 
 ### Data minimization (proposed v1 fields)
 
-| Field     | Required      | Notes                                                                                                                                                                                                                                                                  |
-| --------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `uid`     | yes           | Same stable id as ZOA `operator`.                                                                                                                                                                                                                                      |
-| `manager` | yes           | UID of manager; used to resolve hierarchy under configured roots.                                                                                                                                                                                                      |
-| `country` | optional (v1) | ISO country on roster entries when policy needs it (e.g. `US`, `CA`). **Ship the field in schema** even if v1 policies ignore it — so jurisdiction rules (FedRAMP High US-only approvers, Canada-only paths, etc.) can be turned on without a roster format migration. |
-| `title`   | defer         | Prefer HR `title` only if policy needs IC vs manager; hierarchy may suffice via `manager`.                                                                                                                                                                             |
+| Field     | Required      | Notes                                                                                                                                                                                                                                                                        |
+| --------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uid`     | yes           | Same stable id as ZOA `operator`.                                                                                                                                                                                                                                            |
+| `manager` | yes           | UID of manager; used to resolve hierarchy under configured roots.                                                                                                                                                                                                            |
+| `country` | optional (v1) | ISO country on directory entries when policy needs it (e.g. `US`, `CA`). **Ship the field in schema** even if v1 policies ignore it — so jurisdiction rules (FedRAMP High US-only approvers, Canada-only paths, etc.) can be turned on without a directory schema migration. |
+| `title`   | defer         | Prefer HR `title` only if policy needs IC vs manager; hierarchy may suffice via `manager`.                                                                                                                                                                                   |
 
-No email in the object. Roster scope: **current ROSA / Seaplane operators** (exact team list owned by engineering + published process).
+No email in the object. Directory scope: **current ROSA / Seaplane operators** (exact team list owned by engineering + published process).
 
 **Fail closed:** missing UID, broken manager chain, or unreadable snapshot → **deny** approval (do not guess). Snapshot **staleness / LastModified gates** are optional (see below); v1 can skip them for a rarely updated static file.
 
 ### Where the JSON lives (options)
 
-The roster is **small and static** for early epics (v1 may have a single director subtree). Acceptable delivery mechanisms:
+The directory snapshot is **small and static** for early epics (v1 may have a single management subtree under configured root approvers). Acceptable delivery mechanisms:
 
-| Option                              | Description                                                                                                                                               | When to use                                       |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| **A — Git + internal Terraform**    | JSON committed under **rosa-seaplane-internal** (e.g. `infra/data/zoa-approval-directory/<env>.json`); `aws_s3_object` uploads to central bucket on apply | Likely **v1**; simplest review/audit trail in Git |
-| **B — Manual / out-of-band upload** | Bucket + key only; operators upload object when roster changes                                                                                            | Sparse changes, no Git desire                     |
-| **C — Generated from LDAP**         | Job exports roster → upload (later)                                                                                                                       | Before IdC, after v1                              |
+| Option                              | Description                                                                                                 | When to use                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| **A — Git + internal Terraform**    | JSON next to **control-account** module (`zoa-approval-directory/directory.json`); `aws_s3_object` on apply | **v1 (chosen)** — manual Seaplane-team snapshot |
+| **B — Manual / out-of-band upload** | Bucket + key only; operators upload object when the directory changes                                       | Avoid for v1 (prefer Git review in internal)    |
+| **C — Generated from LDAP**         | Automated export → upload                                                                                   | **Out of scope for v1** — deferred to IdC path  |
 
-We do **not** need DynamoDB, AppConfig, or ElastiCache for the directory. **No application-level cache** in v1 is fine (approval volume is low).
+We do **not** need DynamoDB, AppConfig, or ElastiCache for the directory. **No application-level cache** in v1 is fine (approval volume is low). **No automated directory updates** in v1 — changes are intentional human edits + internal apply.
 
 ### Infrastructure ownership (internal vs rosa-seaplane)
 
-| Repo                       | Owns                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **rosa-seaplane-internal** | Central-account **S3 bucket** (private), bucket policy, object (option A), and **SSM parameters that publish coordinates** for downstream consumers — same _role_ as `/infra/image-registry/*` and other RC SSM written from [account-config](https://github.com/openshift-online/rosa-seaplane-internal/blob/main/infra/modules/account-config/ssm.tf). |
-| **rosa-seaplane**          | RC/MC **runtime only**: `zoa-access` and `zoa-lambda` IAM, Lambda **env vars**, no bucket Terraform (regional infra scope stays RC/MC).                                                                                                                                                                                                                  |
+| Repo                       | Owns                                                                                                                                                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **rosa-seaplane-internal** | Central-account **S3 bucket** (account-regional namespace, private), **hand-maintained** `directory.json`, bucket policy (`*-zoa-lambda` RC+MC; `*-zoa-access-lambda` RC only; plus PrincipalAccount + PrincipalOrgPaths), **central SSM** `/infra/zoa/approval-directory/root_approver_uids` only. |
+| **rosa-seaplane**          | RC/MC **runtime only**: pipelines read **root UIDs** from central SSM; bucket coordinates computed in `zoa-lambda` / `zoa-access` (same name formula as internal). Lambda **env vars** `ZOA_APPROVAL_*`. No directory JSON or UID lists in the public repo.                                                     |
 
-**SSM as the handoff (like ECR / image registry):**
+**SSM as the handoff (central account, orchestration pipelines):**
 
-Internal does **not** expect operators to hardcode bucket names in the seaplane repo. Instead:
+Internal does **not** publish directory JSON or root-approver UIDs in the public seaplane repo. Instead:
 
-1. **Internal** (per environment / region, on the **RC** account when following existing `enable_ssm` patterns) writes a **small String parameter**, e.g. `/infra/zoa/approval-directory` (exact path TBD), with JSON value:
+1. **Internal** `control-account` (per environment) creates the **account-regional** bucket and object, and writes SSM **`root_approver_uids`** only (from `env.hcl`).
 
-   ```json
-   {
-     "central_account_id": "152130015318",
-     "bucket": "rosa-hyperfleet-eph-dev-zoa-approval-directory",
-     "key": "employee-directory.json",
-     "schema_version": 1
-   }
-   ```
+2. **RC/MC CodeBuild** (central creds) calls `get_central_ssm_parameter "/infra/zoa/approval-directory/root_approver_uids"`; bucket/key/region are fixed in `zoa-lambda` / `zoa-access` Terraform (`rosa-seaplane-zoa-approval-directory-<central_account_id>-us-east-1-an`, `directory.json`).
 
-2. **Regional pipelines / Terraform inputs** in **rosa-seaplane** read that parameter (same way Tekton and bootstrap already consume `/infra/image-registry/account_id`, MC account IDs, etc.) and pass **bucket, key, central account** into `zoa-access` and `zoa-lambda` modules as variables, which become Lambda environment variables.
-
-3. ZOA Lambdas call **S3 GetObject** in the **central** account at approve time (or load once per invocation). The JSON body is **not** stored in SSM.
+3. ZOA Lambdas call **S3 GetObject** on the central bucket at approval time. The JSON body is **not** in SSM.
 
 **Deployment and target registry (central account):** extend each record published to central-account SSM (deployments and targets) with an **`environment`** field using the same tier vocabulary as `ZOA_PLATFORM_ENVIRONMENT`. Access **`session_start`** reads the selected deployment/target and stores **`platform_environment`** on the **session** row (and may inject into the boundary task env). Policy merge uses session environment plus catalog `authorization.approval` — e.g. **allow self-approval** in `eph-dev` / `eph-ci` / other non-prod tiers, **deny** in `prot` — so ephemeral CI can run the full approve flow with one principal without weakening production.
 
-Central-account SSM under `/zoa/deployments/*` remains the **laptop deployment discovery** contract (written by regional `zoa-access` Terraform); discovery tables show an **ENVIRONMENT** column. The approval-directory parameter is an **internal → RC infrastructure contract**, analogous to other `/infra/*` params.
+Central-account SSM under `/zoa/deployments/*` remains the **laptop deployment discovery** contract. Approval interim handoff: **`/infra/zoa/approval-directory/root_approver_uids`** only (same central account, us-east-1).
 
 ### Cross-account access (central bucket, RC/MC Lambdas)
 
@@ -136,31 +142,26 @@ The employee snapshot bucket lives in the **central** account (internal-managed)
 
 **Direction (to detail in internal + seaplane PRs):**
 
-1. Internal **bucket policy** allows `GetObject` for known RC/MC account principals (from terragrunt account snapshot).
+1. Internal **bucket policy** allows `GetObject` for `*-zoa-lambda` in RC+MC accounts and `*-zoa-access-lambda` in RC accounts only, each with PrincipalOrgPaths on the regional OU (from account-minter).
 2. Seaplane **Lambda role policies** (or a small **central read role** assumed by Lambda — only if simpler than bucket policy sprawl) grant central S3 read.
 3. **Access** and **API** use the **same env vars** for bucket/key so behavior matches.
 
 **Open:** dedicated `zoa-approval-directory-reader` central role vs bucket policy per account; replica bucket / CRR (defer).
 
-### Lambda runtime configuration (env)
+### Lambda runtime configuration (env) — interim static-S3 provider
 
-Provisioned from **seaplane** deploy config (values sourced from RC SSM / rendered `config/`). Illustrative names:
+Baked at deploy from **central SSM** (internal `control-account`); **not** loaded per request. **Temporary** until `identity_center` directory provider exists.
 
-| Variable                                    | Purpose                                                                                                                                                                                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ZOA_APPROVAL_DIRECTORY_BUCKET`             | Central bucket name                                                                                                                                                                                                                         |
-| `ZOA_APPROVAL_DIRECTORY_KEY`                | Object key (e.g. `employee-directory.json`)                                                                                                                                                                                                 |
-| `ZOA_APPROVAL_DIRECTORY_CENTRAL_ACCOUNT_ID` | For ARN construction / trust debugging                                                                                                                                                                                                      |
-| `ZOA_APPROVAL_DIRECTOR_UIDS`                | **Comma-separated** list of director **UIDs** (no spaces required). Hierarchy check: approver must appear in `manager` chain under **any** listed root. v1 may set a **single** UID; format supports **N** directors without schema change. |
-| `ZOA_PLATFORM_ENVIRONMENT`                  | Platform tier for **policy merge** (see [Environment-specific approval](#environment-specific-approval)). Proposed values: `eph-dev`, `eph-ci`, `int`, `stage`, `prot` — set from **rosa-seaplane** render/CI (not operator-overridable).   |
+| Variable                          | Purpose                                                                           |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `ZOA_APPROVAL_DIRECTORY_BUCKET`   | Central bucket (`rosa-seaplane-zoa-approval-directory-<central_account_id>-us-east-1-an`; region in name — interim reader uses `us-east-1` in code) |
+| `ZOA_APPROVAL_DIRECTORY_KEY`      | `directory.json`                                                                  |
+| `ZOA_APPROVAL_ROOT_APPROVER_UIDS` | Comma-separated root UIDs (internal `env.hcl` → SSM `root_approver_uids`)         |
+| `ZOA_PLATFORM_ENVIRONMENT`        | Platform tier for policy merge (seaplane render; separate from directory backend) |
 
-Director UIDs are **policy config**, not employee PII — they can live in seaplane `config/<env>/` (rendered to Terraform/Helm) while the **roster JSON** lives in internal/S3. Example: `ZOA_APPROVAL_DIRECTOR_UIDS=jnewton` for first eph test, later `jnewton,otheruid`.
+Directory JSON and root approver UIDs stay in **rosa-seaplane-internal** (S3 + SSM). Public **rosa-seaplane** only threads coordinates into Lambda env. **No automated directory updates** in v1.
 
-**SSM (optional):** platform environment might also be published on RC `/infra/…` for pipelines that do not yet read rendered Terraform JSON — same gradual pattern as approval-directory coordinates. Lambdas should prefer a **single env var** baked at deploy time; SSM is for bootstrap/handoff, not per-request lookup.
-
-Optional later: `ZOA_APPROVAL_DIRECTORY_SSM_PARAM` if Lambdas should resolve coordinates at runtime instead of inlined bucket/key (prefer inlined env at deploy for fewer moving parts in v1).
-
-**Freshness:** if we ever need “directory too old” alerts, use S3 `LastModified` or object tag — **not required** for a Git-published static v1 file.
+**Freshness:** optional `LastModified` gates later; not required for a rarely edited static Seaplane-team file.
 
 ## Shared approval package
 
@@ -193,11 +194,11 @@ We prefer **per-tier granularity** (`eph-dev`, `eph-ci`, `int`, `stage`, `prot`)
 
 Peer requirements live in **`authorization.approval`** on each TA and break-glass profile (gist shape). The engine must support **all** of the following in metadata — even when v1 catalog entries stay `none` or use only a subset:
 
-| Dimension                  | Meaning                                                                                                                                                                                                                                                                                               | v1 expectation                                                                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| **`min_count`**            | Number of **distinct** peer approvals required before the row is `approval=approved` (1, 2, …).                                                                                                                                                                                                       | Implement in `pkg/approval` + row tracking (`decided_by` / approval records); first peer-required actions may use `min_count: 1`. |
-| **Director roots**         | Approver must sit in the **management chain** under one or more director UIDs. **`ZOA_APPROVAL_DIRECTOR_UIDS`** supplies runtime roots (comma-separated, **N directors**). Policy may require approvers under **any** listed root or (later) different roots for different actions.                   | Env supports multiple UIDs; hierarchy walk uses roster `manager` links.                                                           |
-| **Country / jurisdiction** | Optional constraints on **requester**, **approver**, or both (roster `country` vs catalog rule such as “approver must be `US`”). Enables scenarios like **US-only approvers** for FedRAMP High or **Canada-only** paths when compliance demands it — exact legal labels TBD with security/compliance. | **Schema and evaluator hooks ready**; **no country gate in shipped catalog until** product/compliance asks for it.                |
+| Dimension                  | Meaning                                                                                                                                                                                                                                                                                                  | v1 expectation                                                                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **`min_count`**            | Number of **distinct** peer approvals required before the row is `approval=approved` (1, 2, …).                                                                                                                                                                                                          | Implement in `pkg/approval` + row tracking (`decided_by` / approval records); first peer-required actions may use `min_count: 1`. |
+| **Root approvers**         | Approver must sit in the **management chain** under one or more root UIDs. **`ZOA_APPROVAL_ROOT_APPROVER_UIDS`** (comma-separated, interim). Policy may require approvers under **any** listed root.                                                                                                     | From central SSM via internal `env.hcl`; hierarchy walk uses directory `manager` links.                                           |
+| **Country / jurisdiction** | Optional constraints on **requester**, **approver**, or both (directory `country` vs catalog rule such as “approver must be `US`”). Enables scenarios like **US-only approvers** for FedRAMP High or **Canada-only** paths when compliance demands it — exact legal labels TBD with security/compliance. | **Schema and evaluator hooks ready**; **no country gate in shipped catalog until** product/compliance asks for it.                |
 
 Illustrative catalog object (not shipped by default):
 
@@ -209,7 +210,7 @@ authorization:
     approver:
       not_requester: true
       # Future: country_in: ["US"]  # example FedRAMP-oriented gate
-      # Future: under_director: true  # implied via ZOA_APPROVAL_DIRECTOR_UIDS + roster manager chain
+      # Future: under_root: true  # implied via ZOA_APPROVAL_ROOT_APPROVER_UIDS + directory manager chain
 ```
 
 **Distinct approvers:** when `min_count` > 1, the same UID cannot satisfy two slots; audit retains each `decided_by` / timestamp (approval record or repeated fields — implementation detail in core story).
@@ -375,8 +376,8 @@ Baseline evaluator rules (fail closed):
 - Approver UID ∈ snapshot (when directory-backed policy applies).
 - Respect **`min_count`**: accumulate distinct valid approvals until threshold met.
 - **`not_requester`** (and environment **self-approval** overrides) per effective catalog + tier.
-- Approver in management hierarchy under **any** UID in **`ZOA_APPROVAL_DIRECTOR_UIDS`** — **one or several directors** without code changes (env list only).
-- **Country / jurisdiction:** when catalog enables it, match roster **`country`** on requester and/or approver; **v1 ships with this path untyped in catalog** (no FedRAMP/Canada enforcement until compliance defines the rule set).
+- Approver in management hierarchy under **any** UID in **`ZOA_APPROVAL_ROOT_APPROVER_UIDS`** (interim static directory only).
+- **Country / jurisdiction:** when catalog enables it, match directory **`country`** on requester and/or approver; **v1 ships with this path untyped in catalog** (no FedRAMP/Canada enforcement until compliance defines the rule set).
 
 **Engine:** Go vs embedded OPA/Rego remains open ([approval-workflow.md](approval-workflow.md)). Requirement: **policy behind an interface** either way; Rego can express `min_count`, multi-director trees, and country predicates when we adopt the gist fully.
 
@@ -384,10 +385,10 @@ Audit should record **which directory object** was used (bucket, key, optional `
 
 ## CI and test identities
 
-| Actor            | Identity                                 | Directory                                                                                                                          |
-| ---------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Human (SAML)     | UID on STS session name                  | In snapshot if they are approvers                                                                                                  |
-| Prow / e2e robot | e.g. `seaplane-e2e` or dedicated CI role | **Not** in human roster — use catalog `none`, env overrides, or **two test principals** with distinct session names for peer tests |
+| Actor            | Identity                                 | Directory                                                                                                                                    |
+| ---------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Human (SAML)     | UID on STS session name                  | In snapshot if they are approvers                                                                                                            |
+| Prow / e2e robot | e.g. `seaplane-e2e` or dedicated CI role | **Not** in the employee directory — use catalog `none`, env overrides, or **two test principals** with distinct session names for peer tests |
 
 Peer-approval e2e uses **two** principals when self-approval is off. In **ephemeral / lower tiers**, policy may allow **self-approval** so one CI principal can request and approve to prove laptop (Access) and boundary (API) paths without a second human.
 
@@ -419,11 +420,11 @@ Move Trusted Actions under **`zoa action …`**; keep **`zoa session …`** and 
 
 ### 3 — Seaplane infrastructure (`rosa-seaplane`)
 
-Thread `/infra/zoa/approval-directory` SSM into `config/` render and `zoa-access` / `zoa-lambda` Terraform: `ZOA_APPROVAL_*`, `ZOA_APPROVAL_DIRECTOR_UIDS`, `ZOA_PLATFORM_ENVIRONMENT`. IAM `s3:GetObject` on central roster (RC + MC). `platform_environment` in `config/<env>/defaults.yaml`. Central registry **deployment/target `environment`** field; Tekton e2e inputs. Optional boundary env at session_start. **Done when:** plan shows Lambda env populated; registry carries environment; ZOA session_start contract documented.
+Pipeline: one central SSM read (`root_approver_uids`); Terraform sets `ZOA_APPROVAL_*` on Access/API (MC API). IAM `s3:GetObject` on central `directory.json`. **Done when:** plan shows Lambda env populated.
 
 ### 4 — Internal directory (`rosa-seaplane-internal`)
 
-Central private S3 bucket, Git-reviewed roster JSON (`uid`, `manager`; no email v1), bucket policy for RC/MC roles, RC SSM coordinates JSON. Runbook for roster updates. IdC is follow-on, not v1 blocker. **Done when:** apply creates bucket + object + SSM; sample roster supports core integration tests.
+**Interim only:** central account-regional S3, hand-maintained `directory.json`, bucket policy (`*-zoa-lambda` RC+MC, `*-zoa-access-lambda` RC only), SSM `root_approver_uids` only. **Done when:** control-account apply creates bucket + object + SSM.
 
 ### 5 — Steady-state documentation (cross-repo)
 
@@ -439,8 +440,8 @@ As [Observability](#observability-regional).
 
 ## Implementation phases (suggested)
 
-1. **Terraform (internal):** central S3 (+ Git-backed JSON); RC SSM `/infra/zoa/approval-directory`; cross-account bucket policy.
-2. **Terraform (seaplane):** SSM → Lambda env; registry `environment` on deployments/targets; IAM central S3 read (Access + API, RC + MC).
+1. **Terraform (internal):** central S3 (+ Git JSON); SSM `root_approver_uids`; cross-account bucket policy.
+2. **Terraform (seaplane):** one SSM read → `ZOA_APPROVAL_ROOT_APPROVER_UIDS`; bucket env from Terraform; IAM central S3 read.
 3. **Pillar CLI:** `zoa action` / aligned list-history; prerequisite for pillar approve commands.
 4. **`pkg/approval` + HTTP/CLI:** pillar approve/reject on Access and API; deprecate UUID probe; `approval_hint`.
 5. **TA schema + Worker:** `approval` column; remove `dispatchApproved`; `zoa action run --execution-id`.
@@ -453,9 +454,9 @@ As [Observability](#observability-regional).
 | --- | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | 1   | Final JSON schema                     | `uid` + `manager` minimum                                                                          |
 | 2   | Directory delivery                    | Git file in internal + S3 object (v1) vs upload-only                                               |
-| 3   | SSM handoff path (RC)                 | `/infra/zoa/approval-directory` (proposed); mirrors image-registry pattern                         |
+| 3   | SSM handoff (central)                 | `/infra/zoa/approval-directory/root_approver_uids` only; bucket coordinates in Terraform            |
 | 4   | Cross-account S3 read                 | Bucket policy vs central assumable reader role                                                     |
-| 5   | `ZOA_APPROVAL_DIRECTOR_UIDS`          | Comma-separated; seaplane config per env; v1 single UID                                            |
+| 5   | `ZOA_APPROVAL_ROOT_APPROVER_UIDS`     | Comma-separated; **internal** → central SSM only (interim)                                         |
 | 6   | Snapshot freshness                    | Defer / optional (static file)                                                                     |
 | 7   | Go vs OPA                             | Interface first                                                                                    |
 | 8   | TA second-step command                | **`zoa run --execution-id <uuid>`** (alias TBD)                                                    |
@@ -471,4 +472,4 @@ As [Observability](#observability-regional).
 
 ## Summary
 
-We can ship peer approval **before Identity Center** with a **static roster** (Git → central S3) and **internal RC SSM** feeding **seaplane** Lambda env, plus **`ZOA_APPROVAL_DIRECTOR_UIDS`** and **`ZOA_PLATFORM_ENVIRONMENT`** for policy merge per tier and **session environment** from the central deployment/target registry. **Cross-account S3 read** from RC/MC Lambdas is the main infra loop with internal. **No notifications in v1** — **`approval_hint`** copy-paste plus manual peer outreach. **No Worker auto-dispatch on approve** — TA runs only after **`zoa action run --execution-id <uuid>`**. Shared **`pkg/approval`**, **pillar approve/reject** on **Access (primary)** and **API (boundary)**, and explicit HTTP routes keep UX aligned with break-glass **activate**. Full workstream list: [Delivery workstreams](#delivery-workstreams-rosaeng-60292).
+We can ship peer approval **before Identity Center** with a **temporary static directory** (manual Git in internal → central S3, **no automation**), **central SSM** feeding **seaplane** Lambda env, and a **swappable directory provider** (`static-s3` today, IdC later). The durable work is **`pkg/approval`** and pillar UX; the S3 bucket is **throwaway infrastructure** once IdC lands. **Cross-account S3 read** from RC/MC Lambdas is the interim infra loop. Full workstream list: [Delivery workstreams](#delivery-workstreams-rosaeng-60292).
