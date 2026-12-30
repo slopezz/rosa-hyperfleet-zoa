@@ -267,6 +267,7 @@ func TestFormatAuditPathForTable_WhenV0Paths_ItShouldStripPrefixOnly(t *testing.
 		{"/api/v0/breakglass/aws_elevated/activate", "breakglass/aws_elevated/activate"},
 		{"/api/v0/breakglass/requests/3ae9b650-7aaf-42be-b9aa-3f45f2f01439/activate", "breakglass/requests/activate"},
 		{"/api/v0/breakglass/requests/eph-regional%2F3ae9b650-7aaf-42be-b9aa-3f45f2f01439/approve", "breakglass/requests/approve"},
+		{"/api/v0/trusted-actions/reboot_rds_instance/approve", "trusted-actions/reboot_rds_instance/approve"},
 		{"/health", "/health"},
 	}
 	for _, tc := range tests {

@@ -24,11 +24,9 @@ func (h *Handler) auditExecutionDecision(r *http.Request, status int, approve bo
 	if exec == nil {
 		return
 	}
-	action := AuditActionExecutionApprove
-	if !approve {
-		action = AuditActionExecutionReject
-	}
-	h.recordAudit(r, status, action, exec.ID, withReason(exec.Reason))
+	auditAction, suffix := executionDecisionAuditMeta(approve)
+	h.recordAudit(r, status, auditAction, exec.ID,
+		withReason(exec.Reason), withAuditPath(trustedActionAuditPath(exec.Action, suffix)))
 }
 
 func (h *AccessHandler) auditAccessBreakglassDecision(r *http.Request, status int, approve bool, req *store.BreakglassRequest) {
@@ -49,9 +47,14 @@ func (h *AccessHandler) auditAccessExecutionDecision(r *http.Request, status int
 	if exec == nil {
 		return
 	}
-	action := AuditActionExecutionApprove
-	if !approve {
-		action = AuditActionExecutionReject
+	auditAction, suffix := executionDecisionAuditMeta(approve)
+	h.recordAccessAudit(r, status, auditAction, exec.ID, exec.Reason, exec.TargetCluster,
+		withAccessAuditPath(trustedActionAuditPath(exec.Action, suffix)))
+}
+
+func executionDecisionAuditMeta(approve bool) (auditAction, pathSuffix string) {
+	if approve {
+		return AuditActionExecutionApprove, "approve"
 	}
-	h.recordAccessAudit(r, status, action, exec.ID, exec.Reason, exec.TargetCluster)
+	return AuditActionExecutionReject, "reject"
 }
