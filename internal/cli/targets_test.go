@@ -32,6 +32,7 @@ func TestTargets_WhenDeploymentMissing_ItShouldReturnHelpfulError(t *testing.T) 
 func TestPrintTargetsTable_WhenDefault_ItShouldOmitInfrastructureColumns(t *testing.T) {
 	items := []client.Target{{
 		TargetID:          "eph-mc01",
+		Environment:       "eph-ci",
 		Region:            "us-east-1",
 		TargetType:        "mc",
 		Status:            "ready",
@@ -53,7 +54,7 @@ func TestPrintTargetsTable_WhenDefault_ItShouldOmitInfrastructureColumns(t *test
 	if strings.Contains(out, "VPC") || strings.Contains(out, "vpc-abc") || strings.Contains(out, "lambda-url") {
 		t.Fatalf("default table should not show VPC/URLs, got:\n%s", out)
 	}
-	for _, want := range []string{"eph-mc01", "mc", "ready", "us-east-1"} {
+	for _, want := range []string{"ENVIRONMENT", "eph-ci", "eph-mc01", "mc", "ready", "us-east-1"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected output to contain %q, got:\n%s", want, out)
 		}
@@ -78,6 +79,7 @@ func TestPrintTargetsTable_WhenWide_ItShouldIncludeAllMetadata(t *testing.T) {
 
 	var buf bytes.Buffer
 	opts := &GlobalOptions{OutputFormat: output.FormatWide}
+	items[0].Environment = "eph-dev"
 	if err := printTargetsTable(&buf, opts, items); err != nil {
 		t.Fatalf("printTargetsTable: %v", err)
 	}

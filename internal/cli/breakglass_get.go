@@ -198,18 +198,15 @@ func renderBreakglassGetHuman(w io.Writer, req *client.BreakglassRequest, timedO
 	if req.ExpiredAt != "" {
 		fmt.Fprintf(w, "EXPIRED:   %s\n", formatBreakglassTime(req.ExpiredAt))
 	}
-	if at := breakglassDecidedAt(req); at != "" {
-		fmt.Fprintf(w, "DECIDED_AT:   %s\n", formatBreakglassTime(at))
+	if at := breakglassReviewedAt(req); at != "" {
+		fmt.Fprintf(w, "REVIEWED_AT: %s\n", formatBreakglassTime(at))
 	}
-	if by := breakglassDecidedBy(req); by != "" {
-		fmt.Fprintf(w, "DECIDED_BY:%s\n", by)
+	if by := breakglassReviewer(req); by != "" {
+		fmt.Fprintf(w, "REVIEWER:    %s\n", by)
 	}
 	for i, ev := range req.ActivateEvents {
 		fmt.Fprintf(w, "ACTIVATE[%d]: %s task=%s session=%s\n",
 			i+1, formatBreakglassTime(ev.At), output.Dash(ev.TaskID), output.Dash(ev.SessionID))
-	}
-	if req.DecisionNote != "" {
-		fmt.Fprintf(w, "NOTE:      %s\n", req.DecisionNote)
 	}
 	fmt.Fprintf(w, "REVISION:  %s\n", output.Dash(req.Revision))
 	if timedOut && req.Status == "pending" {

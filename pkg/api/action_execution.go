@@ -98,62 +98,12 @@ func (h *Handler) handleActionExecutionGet(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) handleActionExecutionList(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	filter := &store.ListFilter{}
-
-	if v := q.Get("target"); v != "" {
-		filter.Target = &v
-	}
-	if v := q.Get("status"); v != "" {
-		s := store.Status(v)
-		filter.Status = &s
-	}
-	if v := q.Get("execution_mode"); v != "" {
-		filter.ExecutionMode = &v
-	}
-	if v := q.Get("action"); v != "" {
-		filter.Action = &v
-	}
-	if v := q.Get("type"); v != "" {
-		filter.Type = &v
-	}
-	if v := q.Get("scope"); v != "" {
-		filter.Scope = &v
-	}
 	operator, _, _ := h.resolveIdentity(r)
 	opPtr, ok := applyAPIMineOperatorFilter(w, q, operator)
 	if !ok {
 		return
 	}
-	filter.Operator = opPtr
-
-	if q.Get("dry_run") == "true" {
-		dryRun := true
-		filter.DryRun = &dryRun
-	}
-	if q.Get("force") == "true" {
-		force := true
-		filter.Force = &force
-	}
-	if v := q.Get("since"); v != "" {
-		if t, err := parseTimeValue(v); err == nil {
-			filter.Since = &t
-		}
-	}
-	if v := q.Get("until"); v != "" {
-		if t, err := parseUntilTimeValue(v); err == nil {
-			filter.Before = &t
-		}
-	}
-
-	limit := 50
-	if v := q.Get("limit"); v != "" {
-		if n, err := fmt.Sscanf(v, "%d", &limit); n == 1 && err == nil {
-			if limit > 200 {
-				limit = 200
-			}
-		}
-	}
-	filter.Limit = limit
+	filter, limit := parseExecutionListFilter(q, opPtr)
 
 	executions, err := h.executionStore.ListAll(r.Context(), limit, filter)
 	if err != nil {

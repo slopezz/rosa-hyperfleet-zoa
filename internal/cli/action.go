@@ -31,6 +31,8 @@ Typical flow:
 		newActionOutputCommand(global),
 		newActionLogsCommand(global),
 		newActionDownloadCommand(global),
+		newActionApproveCommand(global),
+		newActionRejectCommand(global),
 	)
 	return cmd
 }

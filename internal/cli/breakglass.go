@@ -12,7 +12,7 @@ func newBreakglassCommand(global *GlobalOptions) *cobra.Command {
 
   zoa breakglass list / history — your requests vs fleet audit (see list/history --help)
 
-Laptop approvers use: zoa approve <deployment>/<request-id> [--comment ...]`,
+Laptop approvers use: zoa breakglass approve <deployment>/<request-id>`,
 	}
 	cmd.AddCommand(
 		newBreakglassCatalogCommand(global),
@@ -22,13 +22,14 @@ Laptop approvers use: zoa approve <deployment>/<request-id> [--comment ...]`,
 		newBreakglassHistoryCommand(global),
 		newBreakglassGetCommand(global),
 		newBreakglassActivateCommand(global),
+		newBreakglassApproveCommand(global),
+		newBreakglassRejectCommand(global),
 	)
 	return cmd
 }
 
-func newApproveCommand(global *GlobalOptions) *cobra.Command {
-	var comment string
-	cmd := &cobra.Command{
+func newBreakglassApproveCommand(global *GlobalOptions) *cobra.Command {
+	return &cobra.Command{
 		Use:   "approve <deployment>/<request-id>",
 		Short: "Approve a pending break-glass request (laptop / Access)",
 		Args:  cobra.ExactArgs(1),
@@ -38,16 +39,13 @@ func newApproveCommand(global *GlobalOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return c.Approve(cmd.Context(), args[0], comment)
+			return c.ApproveBreakglass(cmd.Context(), args[0])
 		},
 	}
-	cmd.Flags().StringVar(&comment, "comment", "", "Decision note")
-	return cmd
 }
 
-func newRejectCommand(global *GlobalOptions) *cobra.Command {
-	var comment string
-	cmd := &cobra.Command{
+func newBreakglassRejectCommand(global *GlobalOptions) *cobra.Command {
+	return &cobra.Command{
 		Use:   "reject <deployment>/<request-id>",
 		Short: "Reject a pending break-glass request (laptop / Access)",
 		Args:  cobra.ExactArgs(1),
@@ -57,11 +55,9 @@ func newRejectCommand(global *GlobalOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return c.Reject(cmd.Context(), args[0], comment)
+			return c.RejectBreakglass(cmd.Context(), args[0])
 		},
 	}
-	cmd.Flags().StringVar(&comment, "comment", "", "Decision note")
-	return cmd
 }
 
 func deploymentFromCompound(compound string) string {

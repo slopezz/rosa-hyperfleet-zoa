@@ -2,6 +2,7 @@
 package breakglasscatalog
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
@@ -47,15 +48,9 @@ func Describe(targetType, profileID string) (*client.ProfileMetadata, error) {
 // ClientProfileFromMetadata maps registry metadata to the API/CLI ProfileMetadata shape.
 func ClientProfileFromMetadata(m breakglass.ProfileMetadata) client.ProfileMetadata {
 	auth := map[string]interface{}{
-		"approval":              m.Authorization.Approval,
-		"default_grant_hours":   m.Authorization.DefaultGrantHours,
-		"default_request_hours": m.Authorization.DefaultRequestHours,
-	}
-	if m.Authorization.MinApprovers > 0 {
-		auth["min_approvers"] = m.Authorization.MinApprovers
-	}
-	if m.Authorization.RequireDecisionNote {
-		auth["require_decision_note"] = true
+		"approval":      json.RawMessage(m.Authorization.Approval),
+		"grant_hours":   m.Authorization.GrantHours,
+		"request_hours": m.Authorization.RequestHours,
 	}
 	if m.Authorization.PageOnRequest {
 		auth["page_on_request"] = true

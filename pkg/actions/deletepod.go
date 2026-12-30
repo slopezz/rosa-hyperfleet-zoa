@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/watch"
@@ -16,12 +17,14 @@ type deletePod struct{}
 
 func (d *deletePod) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:                 "delete_pod",
-		Scope:                ScopeKube,
-		Type:                 TypeWrite,
-		ExecutionMode:        ExecutionModeSync,
-		Description:          "Delete a pod and wait for it to terminate. Refuses to delete standalone pods without owner references.",
-		Authorization:        AuthorizationConfig{Approval: "none"},
+		Name:          "delete_pod",
+		Scope:         ScopeKube,
+		Type:          TypeWrite,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "Delete a pod and wait for it to terminate. Refuses to delete standalone pods without owner references.",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:          []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds:       60,
 		WriteCooldownSeconds: 60,

@@ -9,7 +9,7 @@ Emergency scoped **`kubectl`** / **`aws`** from the **boundary only**, after Tru
 | [Evidence](evidence.md)                                              | CloudTrail / EKS audit by `zoa-bg-<request-id>`                                  |
 | [Authoring](authoring.md)                                            | `pkg/breakglass/` catalog (like [TA authoring](../trusted-actions/authoring.md)) |
 | [E2E testing — break-glass](../e2e-testing.md#break-glass-e2e)       | Boundary exec-script coverage (`bg_*` specs, session flow)                       |
-| [Approval workflow](../platform/approval-workflow.md)                | Shared TA + break-glass approval (`none` on shipped profiles today)              |
+| [Approval workflow](../platform/approval-workflow.md)                | Shared TA + break-glass peer approval                                            |
 | [API — break-glass](../reference/api-reference.md#break-glass)       | HTTP routes                                                                      |
 | [CLI — break-glass](../reference/cli-reference.md#break-glass)       | Commands                                                                         |
 | [HTTP errors](../reference/api-reference.md#break-glass-http-errors) | Operator matrix                                                                  |
@@ -20,7 +20,7 @@ Break-glass grants **time-boxed** kube or aws credentials for work **no TA autom
 
 **Planes:** `request`, `activate`, and profile catalog reads use the **API Lambda** in the boundary VPC (`ZOA_API_URL`, SigV4 from the **ECS task role**). Human **`operator`** on audit rows uses the same [identity bridge](../platform/identity-bridge.md) as TA dispatch. The laptop never receives break-glass bearer credentials.
 
-**Access Lambda** handles sessions and targets today; **`zoa approve` / `zoa reject`** on the laptop hit shared approve/reject routes (provisional UUID disambiguation — see [approval workflow](../platform/approval-workflow.md#approve--reject-same-uuid-how-does-the-system-know)). Split routes / compound ids are planned for the workflow epic.
+**Access Lambda** handles sessions and laptop peer approve/reject: **`zoa breakglass approve|reject <deployment>/<request-id>`** (and **`zoa action approve|reject <deployment>/<execution-id>`** for TAs). See [approval workflow](../platform/approval-workflow.md).
 
 ## Before break-glass
 
@@ -32,11 +32,9 @@ Offline hints: `/home/sre/.claude/ZOA_BREAKGLASS_PROFILES.md` (rendered at task 
 
 ## Typical boundary session
 
-All shipped profiles use **`authorization.approval: "none"`** today — the API auto-approves in the same HTTP request as create ([approval workflow](../platform/approval-workflow.md#break-glass)). Peer approval on the laptop is the **normal path when catalog metadata requires it** (workflow epic). **`--wait` on `request` or `get` never calls activate** — only polls until lifecycle **`active`**, **`denied`**, or **`expired`** (`internal/cli/breakglass_flow.go`, `breakglass_get.go`).
+Shipped profiles require **peer approval** (`authorization` with peer `checks`). Create leaves **`status=pending`**, **`approval=pending`** — **no activate on approve**. A peer approves from the laptop; the **requesting operator** then **`zoa breakglass activate <id>`** on the boundary.
 
-**Today** (auto-approve): `request` usually returns **`status=active`** immediately. You can still run **`zoa breakglass get <id> --wait`** after a plain `request`: it exits on the first poll with **`✓ active`** on stderr and stdout fields **`STATUS: active`**, **`APPROVAL: approved`** — same outcome as `request --wait`.
-
-**When peer approval is required** (future catalog): request stays **`pending`** until a peer runs **`zoa approve`** on the laptop; on the boundary, **`zoa breakglass get <id> --wait`** is the usual way to wait for **`active`** before activate (the CLI prints a **`track:`** hint with that command after create).
+**`--wait` on `request` or `get` never calls activate** — it polls the **approval** outcome (and lifecycle) only. After **`approval=approved`**, run **`activate`** yourself when ready ([approval workflow](../platform/approval-workflow.md#break-glass-row-status-vs-approval-implemented)).
 
 ```bash
 # Discovery
@@ -46,7 +44,7 @@ zoa breakglass describe kube_write
 # Create grant (note request-id)
 zoa breakglass request kube_write --reason ROSAENG-1234
 
-# Optional: wait for approval decision (works today and with peer approval later)
+# Optional: wait for peer approval decision (does not activate)
 zoa breakglass get <request-id> --wait
 # stderr: ✓ active (Ns)  stdout: STATUS active, APPROVAL approved, GRANT_EXP …
 
@@ -63,7 +61,7 @@ zoa breakglass activate <request-id>
 | Discover         | Boundary                | `zoa breakglass catalog`, `zoa breakglass describe <profile>`    |
 | Request          | Boundary                | `zoa breakglass request <profile> --reason TICKET`               |
 | Wait for approve | Boundary                | `zoa breakglass get <id> --wait` (or `request … --wait`)         |
-| Peer approve     | Laptop                  | `zoa approve <deployment>/<id>` when profile `approval` ≠ `none` |
+| Peer approve     | Laptop                  | `zoa breakglass approve <deployment>/<request-id>`               |
 | Activate         | Boundary (creator task) | `zoa breakglass activate <id>` → stock `kubectl` / `aws`         |
 | Refresh creds    | Boundary                | `zoa breakglass activate <same-id>` again before cred TTL        |
 | Forensics        | Laptop / AWS            | [Evidence](evidence.md)                                          |

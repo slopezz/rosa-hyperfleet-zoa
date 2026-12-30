@@ -119,8 +119,8 @@ func TestDescribeVPCEndpoint_WhenEndpointExists_ItShouldReturnDetails(t *testing
 		t.Fatal("expected success")
 	}
 	output := result.Output.(map[string]interface{})
-	if output["id"] != "vpce-abc123" {
-		t.Errorf("expected id 'vpce-abc123', got %v", output["id"])
+	if awsOutputString(output, "vpcEndpointId", "VpcEndpointId") != "vpce-abc123" {
+		t.Errorf("expected vpcEndpointId 'vpce-abc123', got %v", output)
 	}
 }
 

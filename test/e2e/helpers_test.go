@@ -272,6 +272,18 @@ func outputMap(exec map[string]interface{}) map[string]interface{} {
 	return m
 }
 
+// outputFieldString reads the first matching string field from TA JSON output.
+func outputFieldString(m map[string]interface{}, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			if s, ok := v.(string); ok && s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
 // eksClusterNamesFromList extracts cluster names from a list_eks_clusters execution.
 func eksClusterNamesFromList(exec map[string]interface{}) []string {
 	out, ok := exec["output"].(map[string]interface{})
@@ -301,11 +313,10 @@ func describeEKSClusterDetailOrNil(tgt target, name string) map[string]interface
 	if !ok {
 		return nil
 	}
-	if detail["name"] != name {
+	if outputFieldString(detail, "name", "Name") != name {
 		return nil
 	}
-	status, _ := detail["status"].(string)
-	if status == "" {
+	if outputFieldString(detail, "status", "Status") == "" {
 		return nil
 	}
 	return detail
@@ -330,6 +341,126 @@ func firstDescribableEKSCluster(tgt target) (string, map[string]interface{}) {
 	for _, name := range eksClusterNamesFromList(listExec) {
 		if detail := describeEKSClusterDetailOrNil(tgt, name); detail != nil {
 			return name, detail
+		}
+	}
+	return "", nil
+}
+
+// rdsInstanceNamesFromList extracts DB instance identifiers from list_rds_instances output.
+func rdsInstanceNamesFromList(exec map[string]interface{}) []string {
+	out, ok := exec["output"].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	instances, ok := out["instances"].([]interface{})
+	if !ok {
+		return nil
+	}
+	names := make([]string, 0, len(instances))
+	for _, row := range instances {
+		m, ok := row.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if name := outputFieldString(m, "name", "dbInstanceIdentifier", "DBInstanceIdentifier"); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// describeRDSInstanceDetailOrNil runs describe_rds_instance and returns output or nil.
+func describeRDSInstanceDetailOrNil(tgt target, name string) map[string]interface{} {
+	exec, err := runActionResult(tgt, "describe_rds_instance", "--name", name)
+	if err != nil {
+		return nil
+	}
+	detail := outputMap(exec)
+	if outputFieldString(detail, "dbInstanceIdentifier", "DBInstanceIdentifier") != name {
+		return nil
+	}
+	if outputFieldString(detail, "dbInstanceStatus", "DBInstanceStatus") == "" {
+		return nil
+	}
+	return detail
+}
+
+// firstDescribableRDSInstance returns the first instance name and describe output the TA can read.
+// E2E_RDS_INSTANCE_NAME pins a specific DB instance (RC account).
+func firstDescribableRDSInstance(tgt target) (string, map[string]interface{}) {
+	if pinned := os.Getenv("E2E_RDS_INSTANCE_NAME"); pinned != "" {
+		if detail := describeRDSInstanceDetailOrNil(tgt, pinned); detail != nil {
+			return pinned, detail
+		}
+		return "", nil
+	}
+	listExec, err := runActionResult(tgt, "list_rds_instances")
+	if err != nil {
+		return "", nil
+	}
+	for _, name := range rdsInstanceNamesFromList(listExec) {
+		if detail := describeRDSInstanceDetailOrNil(tgt, name); detail != nil {
+			return name, detail
+		}
+	}
+	return "", nil
+}
+
+// vpcEndpointIDsFromList extracts endpoint IDs from list_vpc_endpoints output.
+func vpcEndpointIDsFromList(exec map[string]interface{}) []string {
+	out, ok := exec["output"].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	endpoints, ok := out["endpoints"].([]interface{})
+	if !ok {
+		return nil
+	}
+	ids := make([]string, 0, len(endpoints))
+	for _, row := range endpoints {
+		m, ok := row.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if id := outputFieldString(m, "id", "vpcEndpointId", "VpcEndpointId"); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// describeVPCEndpointDetailOrNil runs describe_vpc_endpoint and returns output or nil.
+func describeVPCEndpointDetailOrNil(tgt target, id string) map[string]interface{} {
+	exec, err := runActionResult(tgt, "describe_vpc_endpoint", "--name", id)
+	if err != nil {
+		return nil
+	}
+	detail := outputMap(exec)
+	if outputFieldString(detail, "vpcEndpointId", "VpcEndpointId", "id") != id {
+		return nil
+	}
+	if outputFieldString(detail, "state", "State") == "" {
+		return nil
+	}
+	return detail
+}
+
+// firstDescribableVPCEndpoint returns the first vpce- ID and describe output the TA can read.
+// E2E_VPC_ENDPOINT_ID pins a specific endpoint ID.
+func firstDescribableVPCEndpoint(tgt target) (string, map[string]interface{}) {
+	if pinned := os.Getenv("E2E_VPC_ENDPOINT_ID"); pinned != "" {
+		if detail := describeVPCEndpointDetailOrNil(tgt, pinned); detail != nil {
+			return pinned, detail
+		}
+		return "", nil
+	}
+	listExec, err := runActionResult(tgt, "list_vpc_endpoints")
+	if err != nil {
+		return "", nil
+	}
+	for _, id := range vpcEndpointIDsFromList(listExec) {
+		if detail := describeVPCEndpointDetailOrNil(tgt, id); detail != nil {
+			return id, detail
 		}
 	}
 	return "", nil

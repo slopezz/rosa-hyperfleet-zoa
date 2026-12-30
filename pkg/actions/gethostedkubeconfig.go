@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -23,12 +24,14 @@ type getHostedKubeconfigAction struct{}
 
 func (a *getHostedKubeconfigAction) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:           "get_hosted_kubeconfig",
-		Scope:          ScopeKube,
-		Type:           TypeRead,
-		ExecutionMode:  ExecutionModeSync,
-		Description:    "Read the hosted-cluster admin kubeconfig from a management-cluster namespace and return the secret unchanged.",
-		Authorization:  AuthorizationConfig{Approval: "none"},
+		Name:          "get_hosted_kubeconfig",
+		Scope:         ScopeKube,
+		Type:          TypeRead,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "Read the hosted-cluster admin kubeconfig from a management-cluster namespace and return the secret unchanged.",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:    []string{TargetTypeMC},
 		TimeoutSeconds: 30,
 		Examples: []string{

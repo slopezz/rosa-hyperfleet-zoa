@@ -111,7 +111,9 @@ type ActionParam struct {
 }
 
 type ActionAuthorization struct {
-	Approval string `json:"approval,omitempty"`
+	Approval      json.RawMessage `json:"approval,omitempty"`
+	RequestHours  int             `json:"request_hours,omitempty"`
+	DispatchHours int             `json:"dispatch_hours,omitempty"`
 }
 
 type Action struct {
@@ -259,6 +261,7 @@ func (e *LambdaRuntimeError) IsUnavailable() bool {
 type Target struct {
 	TargetID          string `json:"target_id"`
 	DeploymentName    string `json:"deployment_name"`
+	Environment       string `json:"environment,omitempty"`
 	VpcId             string `json:"vpc_id,omitempty"`
 	SubnetIds         string `json:"subnet_ids,omitempty"`
 	SecurityGroupId   string `json:"security_group_id,omitempty"`

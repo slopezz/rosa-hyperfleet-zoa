@@ -189,12 +189,24 @@ func (m *mockClient) ActivateBreakglass(context.Context, string) (*client.Breakg
 	return nil, fmt.Errorf("ActivateBreakglass not mocked")
 }
 
-func (m *mockClient) Approve(context.Context, string, string) error {
-	return fmt.Errorf("Approve not mocked")
+func (m *mockClient) ApproveBreakglass(context.Context, string) error {
+	return fmt.Errorf("ApproveBreakglass not mocked")
 }
 
-func (m *mockClient) Reject(context.Context, string, string) error {
-	return fmt.Errorf("Reject not mocked")
+func (m *mockClient) RejectBreakglass(context.Context, string) error {
+	return fmt.Errorf("RejectBreakglass not mocked")
+}
+
+func (m *mockClient) ApproveExecution(context.Context, string) error {
+	return fmt.Errorf("ApproveExecution not mocked")
+}
+
+func (m *mockClient) RejectExecution(context.Context, string) error {
+	return fmt.Errorf("RejectExecution not mocked")
+}
+
+func (m *mockClient) DispatchExecution(context.Context, string, *client.DispatchRequest) (*client.DispatchResponse, error) {
+	return nil, fmt.Errorf("DispatchExecution not mocked")
 }
 
 func newMockGlobalOpts(mock *mockClient) *GlobalOptions {

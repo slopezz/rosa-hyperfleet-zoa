@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"testing"
-
-	"github.com/openshift-online/rosa-seaplane-zoa/pkg/store"
 )
 
 func TestFlattenHeaders_WhenMultipleHeaders_ItShouldJoinValues(t *testing.T) {
@@ -72,46 +70,12 @@ func TestHandleEvent_WhenHTTPEventWithNoHandler_ItShouldReturn503(t *testing.T) 
 	}
 }
 
-func TestHandleEvent_WhenExecutionEventMissingID_ItShouldReturnError(t *testing.T) {
-	l := New(Deps{
-		Cfg: (&mockConfig{mode: "worker"}).toConfig(),
-	})
-	event := map[string]interface{}{
-		"route":        "execute",
-		"execution_id": "",
-	}
-	raw, _ := json.Marshal(event)
-	_, err := l.HandleEvent(context.Background(), raw)
-	if err == nil {
-		t.Fatal("expected error for missing execution_id")
-	}
-}
-
 func TestHandleEvent_WhenScheduledEventInAPIMode_ItShouldSkip(t *testing.T) {
 	l := New(Deps{
 		Cfg: (&mockConfig{mode: "api"}).toConfig(),
 	})
 	event := map[string]interface{}{
 		"route": "reconciler",
-	}
-	raw, _ := json.Marshal(event)
-	result, err := l.HandleEvent(context.Background(), raw)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	data, _ := json.Marshal(result)
-	if !contains(string(data), "skipped") {
-		t.Errorf("expected skipped response, got %s", data)
-	}
-}
-
-func TestHandleEvent_WhenExecutionEventInAPIMode_ItShouldSkip(t *testing.T) {
-	l := New(Deps{
-		Cfg: (&mockConfig{mode: "api"}).toConfig(),
-	})
-	event := map[string]interface{}{
-		"route":        "execute",
-		"execution_id": "exec-123",
 	}
 	raw, _ := json.Marshal(event)
 	result, err := l.HandleEvent(context.Background(), raw)
@@ -226,46 +190,22 @@ func TestHandleEvent_WhenDetailTypePresent_ItShouldRouteAsScheduled(t *testing.T
 	}
 }
 
-func TestHandleEvent_WhenExecutionEventWithNonexistentExec_ItShouldReturnError(t *testing.T) {
-	mockStore := &mockExecStore{getResult: nil}
+func TestHandleEvent_WhenRouteExecute_ItShouldReturnUnknownRouteError(t *testing.T) {
 	l := New(Deps{
-		Cfg:       (&mockConfig{mode: "worker"}).toConfig(),
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		ExecStore: mockStore,
+		Cfg:    (&mockConfig{mode: "worker"}).toConfig(),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	event := map[string]interface{}{
 		"route":        "execute",
-		"execution_id": "nonexistent-123",
+		"execution_id": "exec-123",
 	}
 	raw, _ := json.Marshal(event)
 	_, err := l.HandleEvent(context.Background(), raw)
 	if err == nil {
-		t.Fatal("expected error for nonexistent execution")
+		t.Fatal("expected error for unsupported execute route")
 	}
-}
-
-func TestHandleEvent_WhenExecutionEventWithUnregisteredAction_ItShouldFail(t *testing.T) {
-	mockStore := &mockExecStore{
-		getResult: &store.Execution{
-			ID:            "exec-bad-action",
-			Action:        "nonexistent_action_xyz",
-			Status:        store.StatusDispatched,
-			ExecutionMode: "sync",
-		},
-	}
-	l := New(Deps{
-		Cfg:       (&mockConfig{mode: "worker"}).toConfig(),
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		ExecStore: mockStore,
-	})
-	event := map[string]interface{}{
-		"route":        "execute",
-		"execution_id": "exec-bad-action",
-	}
-	raw, _ := json.Marshal(event)
-	_, err := l.HandleEvent(context.Background(), raw)
-	if err == nil {
-		t.Fatal("expected error for unregistered action")
+	if !contains(err.Error(), "unknown worker route") {
+		t.Errorf("unexpected error: %v", err)
 	}
 }
 
@@ -292,64 +232,6 @@ func TestHandleEvent_WhenHTTPEventWithBody_ItShouldParseCorrectly(t *testing.T) 
 	// Without a handler, should get 503 mode_mismatch (handler is nil)
 	if !contains(string(data), "503") {
 		t.Errorf("expected 503 (no handler), got %s", data)
-	}
-}
-
-func TestHandleEvent_WhenExecutionAlreadySucceeded_ItShouldSkipDuplicate(t *testing.T) {
-	mockStore := &mockExecStore{
-		getResult: &store.Execution{
-			ID:            "exec-already-done",
-			Action:        "get_resource",
-			Status:        store.StatusSucceeded,
-			ExecutionMode: "sync",
-		},
-	}
-	l := New(Deps{
-		Cfg:       (&mockConfig{mode: "worker"}).toConfig(),
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		ExecStore: mockStore,
-	})
-	event := map[string]interface{}{
-		"route":        "execute",
-		"execution_id": "exec-already-done",
-	}
-	raw, _ := json.Marshal(event)
-	result, err := l.HandleEvent(context.Background(), raw)
-	if err != nil {
-		t.Fatalf("expected nil error for idempotent skip, got: %v", err)
-	}
-	data, _ := json.Marshal(result)
-	if !contains(string(data), "ok") {
-		t.Errorf("expected ok status for skipped duplicate, got %s", data)
-	}
-}
-
-func TestHandleEvent_WhenExecutionAlreadyFailed_ItShouldSkipDuplicate(t *testing.T) {
-	mockStore := &mockExecStore{
-		getResult: &store.Execution{
-			ID:            "exec-already-failed",
-			Action:        "delete_pod",
-			Status:        store.StatusFailed,
-			ExecutionMode: "sync",
-		},
-	}
-	l := New(Deps{
-		Cfg:       (&mockConfig{mode: "worker"}).toConfig(),
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		ExecStore: mockStore,
-	})
-	event := map[string]interface{}{
-		"route":        "execute",
-		"execution_id": "exec-already-failed",
-	}
-	raw, _ := json.Marshal(event)
-	result, err := l.HandleEvent(context.Background(), raw)
-	if err != nil {
-		t.Fatalf("expected nil error for idempotent skip, got: %v", err)
-	}
-	data, _ := json.Marshal(result)
-	if !contains(string(data), "ok") {
-		t.Errorf("expected ok status for skipped duplicate, got %s", data)
 	}
 }
 

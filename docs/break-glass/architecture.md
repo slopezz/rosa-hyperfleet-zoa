@@ -9,7 +9,7 @@
 | **Boundary**          | `request`, `get --wait`, `activate` over task role           |
 | **API Lambda**        | Persist grant, issue tokens / STS, audit                     |
 | **Worker**            | Grant expiry, kube RBAC GC                                   |
-| **Laptop (optional)** | `zoa approve` / `reject` when profile requires peer approval |
+| **Laptop (peer)**     | `zoa breakglass approve|reject <deployment>/<request-id>` on **Access** |
 
 The laptop never receives break-glass bearer credentials.
 
@@ -23,7 +23,7 @@ The laptop never receives break-glass bearer credentials.
 | **`request_expires_at`** | Pending window                                                          |
 | **`grant_expires_at`**   | Active grant window after approve                                       |
 
-Shipped profiles use **`approval: none`** — create auto-approves in one HTTP request. Peer flow: [approval workflow](../platform/approval-workflow.md).
+Shipped profiles require **peer approval** at create (`approval=pending`, `status=pending`). Approve does not activate — only **`zoa breakglass activate`** on the boundary does. [approval workflow](../platform/approval-workflow.md).
 
 ## Policy
 

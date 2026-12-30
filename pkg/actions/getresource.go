@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,12 +24,14 @@ type getResource struct{}
 
 func (g *getResource) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:           "get_resource",
-		Scope:          ScopeKube,
-		Type:           TypeRead,
-		ExecutionMode:  ExecutionModeSync,
-		Description:    "Get or list Kubernetes resources by type, namespace, name, or label/field selectors (including CRDs). Does not support Secrets — use get_secret instead (HCP namespace protection).",
-		Authorization:  AuthorizationConfig{Approval: "none"},
+		Name:          "get_resource",
+		Scope:         ScopeKube,
+		Type:          TypeRead,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "Get or list Kubernetes resources by type, namespace, name, or label/field selectors (including CRDs). Does not support Secrets — use get_secret instead (HCP namespace protection).",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:    []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds: 60,
 		Examples: []string{

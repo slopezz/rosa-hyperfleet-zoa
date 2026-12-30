@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/catalogauth"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/parambind"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/output"
@@ -18,7 +19,7 @@ func printDescribeHuman(action *client.Action, w io.Writer) {
 	fmt.Fprintf(w, "TYPE:        %s\n", view.Type)
 	fmt.Fprintf(w, "MODE:        %s\n", output.Dash(view.ExecutionMode))
 	fmt.Fprintf(w, "DESCRIPTION: %s\n", view.Description)
-	fmt.Fprintf(w, "APPROVAL:    %s\n", output.Dash(view.Authorization.Approval))
+	catalogauth.WriteTAAuthorizationHuman(w, view.Authorization)
 
 	if view.WriteCooldownSeconds > 0 {
 		fmt.Fprintf(w, "COOLDOWN:    %ds\n", view.WriteCooldownSeconds)

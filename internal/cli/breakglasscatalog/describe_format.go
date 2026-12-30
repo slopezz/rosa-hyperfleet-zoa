@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/catalogauth"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/parambind"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
@@ -19,19 +20,8 @@ func FormatDescribeHuman(w io.Writer, p *client.ProfileMetadata) {
 	fmt.Fprintf(w, "NAME:        %s\n", p.Name)
 	fmt.Fprintf(w, "SCOPE:       %s\n", p.Scope)
 	fmt.Fprintf(w, "TYPE:        %s\n", p.Type)
-	if v := AuthString(*p, "approval"); v != "" {
-		fmt.Fprintf(w, "APPROVAL:    %s\n", v)
-	}
-	if ttl := requestTTLDescribe(p); ttl != "" {
-		fmt.Fprintf(w, "Request TTL: %s (decision must complete before request expires)\n", ttl)
-	}
-	if ttl := grantTTLDescribe(p); ttl != "" {
-		fmt.Fprintf(w, "Grant TTL:   %s after approve\n", ttl)
-	}
-	if p.Scope != "" {
-		fmt.Fprintf(w, "Credential TTL: up to %s per activate (re-activate while grant valid)\n", breakglass.CredentialMaxTTLDisplay(p.Scope))
-	}
 	fmt.Fprintf(w, "DESCRIPTION: %s\n", p.Description)
+	catalogauth.WriteBGAuthorizationHuman(w, p)
 
 	fmt.Fprintf(w, "\nREQUEST (global flags on every zoa breakglass request):\n")
 	for _, m := range parambind.RequestModifiers() {
@@ -89,7 +79,7 @@ func FormatCatalogMarkdown(p *client.ProfileMetadata, targetTypes []string) stri
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "## %s\n\n", p.Name)
-	approval := AuthString(*p, "approval")
+	approval := Approval(*p)
 	if approval == "" {
 		approval = "—"
 	}

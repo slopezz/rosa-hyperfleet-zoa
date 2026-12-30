@@ -12,6 +12,7 @@ import (
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/version"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/executor"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/metrics"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/reason"
@@ -28,21 +29,24 @@ type createRequest struct {
 }
 
 type createResponse struct {
-	ID              string          `json:"id"`
-	Action          string          `json:"action"`
-	RequestedAction string          `json:"requested_action,omitempty"`
-	TargetCluster   string          `json:"target_cluster"`
-	Operator        string          `json:"operator"`
-	SessionID       string          `json:"session_id,omitempty"`
-	Status          string          `json:"status"`
-	ExecutionMode   string          `json:"execution_mode"`
-	Scope           string          `json:"scope"`
-	Type            string          `json:"type"`
-	DryRun          bool            `json:"dry_run"`
-	Force           bool            `json:"force"`
-	DurationMs      *int64          `json:"duration_ms,omitempty"`
-	Output          json.RawMessage `json:"output,omitempty"`
-	Logs            string          `json:"logs,omitempty"`
+	ID               string          `json:"id"`
+	Action           string          `json:"action"`
+	RequestedAction  string          `json:"requested_action,omitempty"`
+	TargetCluster    string          `json:"target_cluster"`
+	Operator         string          `json:"operator"`
+	SessionID        string          `json:"session_id,omitempty"`
+	Status           string          `json:"status"`
+	ExecutionMode    string          `json:"execution_mode"`
+	Scope            string          `json:"scope"`
+	Type             string          `json:"type"`
+	DryRun           bool            `json:"dry_run"`
+	Force            bool            `json:"force"`
+	Approval         string          `json:"approval,omitempty"`
+	ApprovalRequired bool            `json:"approval_required,omitempty"`
+	ApprovalHint     string          `json:"approval_hint,omitempty"`
+	DurationMs       *int64          `json:"duration_ms,omitempty"`
+	Output           json.RawMessage `json:"output,omitempty"`
+	Logs             string          `json:"logs,omitempty"`
 }
 
 func (h *Handler) handleActionRun(w http.ResponseWriter, r *http.Request, actionName string) {
@@ -222,12 +226,74 @@ func (h *Handler) handleActionRun(w http.ResponseWriter, r *http.Request, action
 		timeoutSeconds = req.TimeoutSeconds
 	}
 
+	ca, err := approval.ParseCatalogApproval(meta.Authorization.Approval)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "action_misconfigured", "invalid action authorization")
+		return
+	}
+	requestHours := meta.Authorization.RequestHours
+
 	executionID := uuid.New().String()
 	now := time.Now().Format(time.RFC3339Nano)
 
 	var requestedAction string
 	if executedAction != actionName {
 		requestedAction = actionName
+	}
+
+	if approval.NeedsWorkflow(ca) {
+		if requestHours <= 0 {
+			writeError(w, http.StatusInternalServerError, "action_misconfigured", "authorization.request_hours required for peer approval")
+			return
+		}
+		requestExpires := time.Now().Add(time.Duration(requestHours) * time.Hour)
+		exec := &store.Execution{
+			ID:               executionID,
+			Action:           executedAction,
+			RequestedAction:  requestedAction,
+			AccountID:        accountID,
+			TargetCluster:    h.cfg.TargetCluster,
+			Status:           store.StatusPending,
+			Approval:         approval.WorkflowPending,
+			RequestExpiresAt: requestExpires.Format(time.RFC3339Nano),
+			ExecutionMode:    execMode,
+			Scope:            meta.Scope,
+			Type:             meta.Type,
+			DryRun:           req.DryRun,
+			Force:            req.Force,
+			Reason:           req.Reason,
+			Operator:         operator,
+			SignerARN:        signerARN,
+			SessionID:        sessionID,
+			Params:           req.Params,
+			Revision:         version.GitCommit,
+			TimeoutSeconds:   timeoutSeconds,
+			CreatedAt:        now,
+		}
+		if err := h.executionStore.Create(ctx, exec); err != nil {
+			h.logger.Error("failed to create execution record", "error", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to create execution")
+			return
+		}
+		h.recordAudit(r, http.StatusAccepted, executedAction, executionID, idOpts(withReason(req.Reason), withForce(req.Force), withDryRun(req.DryRun))...)
+		writeJSON(w, http.StatusAccepted, createResponse{
+			ID:               executionID,
+			Action:           executedAction,
+			RequestedAction:  requestedAction,
+			TargetCluster:    h.cfg.TargetCluster,
+			Operator:         operator,
+			SessionID:        sessionID,
+			Status:           string(store.StatusPending),
+			Approval:         approval.WorkflowPending,
+			ApprovalRequired: true,
+			ApprovalHint:     executionApprovalHint(h.cfg.DeploymentName, executionID),
+			ExecutionMode:    execMode,
+			Scope:            meta.Scope,
+			Type:             meta.Type,
+			DryRun:           req.DryRun,
+			Force:            req.Force,
+		})
+		return
 	}
 
 	exec := &store.Execution{
@@ -237,6 +303,7 @@ func (h *Handler) handleActionRun(w http.ResponseWriter, r *http.Request, action
 		AccountID:       accountID,
 		TargetCluster:   h.cfg.TargetCluster,
 		Status:          store.StatusDispatched,
+		Approval:        approval.WorkflowNone,
 		ExecutionMode:   execMode,
 		Scope:           meta.Scope,
 		Type:            meta.Type,
@@ -422,6 +489,10 @@ func emitTerminalExecution(cluster string, exec *store.Execution, status store.S
 
 func (h *Handler) handleActionRunRoute(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
+	if _, err := uuid.Parse(action); err == nil {
+		h.dispatchExecution(w, r, action)
+		return
+	}
 	h.handleActionRun(w, r, action)
 }
 

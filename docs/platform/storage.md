@@ -19,7 +19,7 @@ TTL attribute: **`ttl`** (Unix epoch), set on write from **`DYNAMODB_TTL_DAYS`**
 
 | GSI                   | Keys                                                              | Used by                                                                   |
 | --------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `target-status-index` | PK `targetCluster`, SK `targetStatusKey` (`{status}#{timestamp}`) | Reconciler, GC, concurrency limiter (per target)                          |
+| `target-status-index` | PK `targetCluster`, SK `targetStatusKey` (`{status}#{timestamp}`) | Reconciler/GC: `dispatched` (poll, timeout), `pending` (peer/dispatch **expire**); concurrency limiter counts **`dispatched` only** |
 | `date-bucket-index`   | PK `dateBucket` (`YYYY-MM-DD`), SK `createdAt`                    | `zoa action list` / `zoa action history`, write cooldown (today’s bucket) |
 
 ### Audit — GSIs
@@ -68,7 +68,7 @@ TTL attribute: **`ttl`** (Unix epoch), set on write from **`DYNAMODB_TTL_DAYS`**
 | `targetCluster`    | `target_cluster`     | MC/RC target — GSI **`target-status-index`** PK                                       |
 | `targetStatusKey`  | —                    | GSI sort key; see suffix rules below                                                  |
 | `status`           | `status`             | Grant lifecycle (TTL + worker reconcile / GC)                                         |
-| `approval`         | `approval`           | Peer decision state (shipped catalog `none`: usually auto-approved on create via API) |
+| `approval`         | `approval`           | Peer workflow: `pending` → `approved` / `rejected` (shipped BG profiles are peer at create) |
 | `requestExpiresAt` | `request_expires_at` | Pending grant window end                                                              |
 | `grantExpiresAt`   | `grant_expires_at`   | Active grant window end (post-approve)                                                |
 | `cleaned`          | `cleaned`            | Worker set after kube RBAC teardown for expired grants                                |
@@ -81,7 +81,7 @@ TTL attribute: **`ttl`** (Unix epoch), set on write from **`DYNAMODB_TTL_DAYS`**
 
 | GSI                   | Keys                                                              | Used by                                                                                                                                                        |
 | --------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `target-status-index` | PK `targetCluster`, SK `targetStatusKey` (`{status}#{timestamp}`) | Worker **`breakglassExpireGrants`** (`pending`, `active`), **`breakglassGarbageCollect`** (`expired`) per `TARGET_CLUSTER` ([worker routes](worker-routes.md)) |
+| `target-status-index` | PK `targetCluster`, SK `targetStatusKey` (`{status}#{timestamp}`) | Worker **`expireApprovalBreakglass`** (`pending`, `active`), **`garbageCollectBreakglass`** (`expired`) per `TARGET_CLUSTER` ([worker routes](worker-routes.md)) |
 | `date-bucket-index`   | PK `dateBucket`, SK `createdAt`                                   | API **`ListAll`** / **`ListByOperator`** — `zoa breakglass list` / `history` (`pkg/store/breakglass.go`)                                                       |
 
 **`targetStatusKey` suffix rules** (`BreakglassTargetStatusKey` in `pkg/store/breakglass.go`):

@@ -10,6 +10,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	catalogpkg "github.com/openshift-online/rosa-seaplane-zoa/pkg/catalog"
 )
 
@@ -42,24 +43,23 @@ type ActionMetadata struct {
 	Type          string `json:"type"`
 	ExecutionMode string `json:"execution_mode"`
 	// DisallowExecutionModeOverride rejects API/CLI execution_mode overrides.
-	DisallowExecutionModeOverride bool                `json:"disallow_execution_mode_override,omitempty"`
-	Description                   string              `json:"description"`
-	Examples                      []string            `json:"examples,omitempty"`
-	Parameters                    []ParameterDef      `json:"parameters"`
-	Authorization                 AuthorizationConfig `json:"authorization"`
-	TimeoutSeconds                int                 `json:"timeout_seconds"`
-	WriteCooldownSeconds          int                 `json:"write_cooldown_seconds"`
-	DryRunAction                  string              `json:"dry_run_action,omitempty"`
-	DryRunExtraParams             Params              `json:"dry_run_extra_params,omitempty"`
-	RBAC                          *RBACConfig         `json:"rbac,omitempty"`
+	DisallowExecutionModeOverride bool                 `json:"disallow_execution_mode_override,omitempty"`
+	Description                   string               `json:"description"`
+	Examples                      []string             `json:"examples,omitempty"`
+	Parameters                    []ParameterDef       `json:"parameters"`
+	Authorization                 CatalogAuthorization `json:"authorization"`
+	TimeoutSeconds                int                  `json:"timeout_seconds"`
+	WriteCooldownSeconds          int                  `json:"write_cooldown_seconds"`
+	DryRunAction                  string               `json:"dry_run_action,omitempty"`
+	DryRunExtraParams             Params               `json:"dry_run_extra_params,omitempty"`
+	RBAC                          *RBACConfig          `json:"rbac,omitempty"`
 	// TargetTypes lists rc and/or mc ZOA endpoints where this TA is registered.
 	// Omitted or empty means both. Not exposed on describe/list JSON.
 	TargetTypes []string `json:"-"`
 }
 
-type AuthorizationConfig struct {
-	Approval string `json:"approval"`
-}
+// CatalogAuthorization is the shared catalog authorization block (see pkg/approval).
+type CatalogAuthorization = approval.CatalogAuthorization
 
 type ParameterDef struct {
 	Name        string `json:"name"`

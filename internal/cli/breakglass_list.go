@@ -16,36 +16,40 @@ import (
 )
 
 type breakglassListOpts struct {
-	mine         bool
-	target       string
-	profile      string
-	operator     string
-	since        string
-	until        string
-	status       string
-	approval     string
-	decidedBy    string
-	decidedSince string
-	limit        int
+	deployment    string
+	mine          bool
+	target        string
+	profile       string
+	operator      string
+	since         string
+	until         string
+	status        string
+	approval      string
+	reviewer      string
+	reviewedSince string
+	limit         int
 }
 
 func listBreakglassRequests(ctx context.Context, global *GlobalOptions, opts *breakglassListOpts) error {
+	if err := resolveAccessDeployment(global, opts.deployment); err != nil {
+		return err
+	}
 	c, err := getClient(global)
 	if err != nil {
 		return err
 	}
 	list, err := c.ListBreakglassRequests(ctx, &client.BreakglassListParams{
-		Mine:         opts.mine,
-		Target:       opts.target,
-		Profile:      opts.profile,
-		Operator:     opts.operator,
-		Since:        opts.since,
-		Until:        opts.until,
-		Status:       opts.status,
-		Approval:     opts.approval,
-		DecidedBy:    opts.decidedBy,
-		DecidedSince: opts.decidedSince,
-		Limit:        opts.limit,
+		Mine:          opts.mine,
+		Target:        opts.target,
+		Profile:       opts.profile,
+		Operator:      opts.operator,
+		Since:         opts.since,
+		Until:         opts.until,
+		Status:        opts.status,
+		Approval:      opts.approval,
+		Reviewer:      opts.reviewer,
+		ReviewedSince: opts.reviewedSince,
+		Limit:         opts.limit,
 	})
 	if err != nil {
 		return err
@@ -60,8 +64,8 @@ func registerBreakglassListFlags(cmd *cobra.Command, opts *breakglassListOpts, d
 	cmd.Flags().StringVar(&opts.until, "until", "", "End of time window (same formats as --since; default: now)")
 	cmd.Flags().StringVar(&opts.status, "status", "", "Filter by lifecycle status (pending, active, expired, denied)")
 	cmd.Flags().StringVar(&opts.approval, "approval", "", "Filter by approval outcome (pending, approved, rejected)")
-	cmd.Flags().StringVar(&opts.decidedBy, "decided-by", "", "Filter by approver/rejecter (peer decisions)")
-	cmd.Flags().StringVar(&opts.decidedSince, "decided-since", "", "Only rows decided on/after this time (duration or RFC3339)")
+	cmd.Flags().StringVar(&opts.reviewer, "reviewer", "", "Filter by peer reviewer")
+	cmd.Flags().StringVar(&opts.reviewedSince, "reviewed-since", "", "Only rows reviewed on/after this time (duration or RFC3339)")
 	cmd.Flags().IntVar(&opts.limit, "limit", defaultLimit, "Max results (max 200)")
 }
 
@@ -73,15 +77,19 @@ func registerBreakglassHistoryFlags(cmd *cobra.Command, opts *breakglassListOpts
 func newBreakglassListCommand(global *GlobalOptions) *cobra.Command {
 	opts := &breakglassListOpts{mine: true}
 	cmd := &cobra.Command{
-		Use:   "list",
+		Use:   "list [deployment]",
 		Short: "List your break-glass requests",
 		Long: helpListVsHistory + `
 
-Lists RC and MC targets unless --target is set.`,
-		Example: `  zoa breakglass list
-  zoa breakglass list --since 7d --status pending
+On the laptop, pass deployment for Access; omit inside boundary (ZOA_API_URL).`,
+		Example: `  zoa breakglass list us-east-1
+  zoa breakglass list us-east-1 --since 7d --status pending
   zoa breakglass list -t regional -o wide`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				opts.deployment = args[0]
+			}
 			return listBreakglassRequests(cmd.Context(), global, opts)
 		},
 	}
@@ -124,27 +132,27 @@ func breakglassWorkflowApproval(req *client.BreakglassRequest) string {
 	return req.Approval
 }
 
-func breakglassDecidedAt(req *client.BreakglassRequest) string {
+func breakglassReviewedAt(req *client.BreakglassRequest) string {
 	if req == nil {
 		return ""
 	}
-	return req.DecidedAt
+	return req.ReviewedAt
 }
 
-func breakglassDecidedBy(req *client.BreakglassRequest) string {
+func breakglassReviewer(req *client.BreakglassRequest) string {
 	if req == nil {
 		return ""
 	}
-	return req.DecidedBy
+	return req.Reviewer
 }
 
-func breakglassDecidedSummary(req *client.BreakglassRequest) string {
-	at := breakglassDecidedAt(req)
+func breakglassReviewedSummary(req *client.BreakglassRequest) string {
+	at := breakglassReviewedAt(req)
 	if at == "" {
 		return ""
 	}
 	ts := formatBreakglassTime(at)
-	by := breakglassDecidedBy(req)
+	by := breakglassReviewer(req)
 	if by != "" {
 		return fmt.Sprintf("%s · %s", ts, by)
 	}
@@ -247,7 +255,7 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 		rowHeader = "CREATED\tOPERATOR\tID\tPROFILE\tTARGET\tSTATUS\tAPPROVAL\tREQUEST_EXPIRES\tGRANT_EXPIRES\tACTIVATIONS\tREASON"
 	}
 	if wide {
-		fmt.Fprintln(tw, rowHeader+"\tREQ_SESSION_ID\tREQ_TASK_ID\tREQ_SIGNER_ARN\tACCOUNT_ID\tEXPIRED_AT\tDECIDED_AT\tDECIDED_BY\tNOTE")
+		fmt.Fprintln(tw, rowHeader+"\tREQ_SESSION_ID\tREQ_TASK_ID\tREQ_SIGNER_ARN\tACCOUNT_ID\tEXPIRED_AT\tREVIEWED_AT\tREVIEWER")
 	} else {
 		fmt.Fprintln(tw, rowHeader)
 	}
@@ -270,8 +278,8 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 
 		if wide {
 			expiredAt := formatBreakglassTime(r.ExpiredAt)
-			decidedAt := formatBreakglassTime(breakglassDecidedAt(r))
-			decidedBy := output.Dash(breakglassDecidedBy(r))
+			reviewedAt := formatBreakglassTime(breakglassReviewedAt(r))
+			reviewerCol := output.Dash(breakglassReviewer(r))
 			row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
 				created, requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
 			)
@@ -280,14 +288,13 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 					created, output.Dash(r.Operator), requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
 				)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 				row,
 				breakglassSessionDisplay(r.ReqSessionID, true),
 				output.Dash(r.ReqTaskID),
 				output.Truncate(breakglassSignerShort(r.ReqSignerARN), 24),
 				output.Dash(r.AccountID),
-				expiredAt, decidedAt, decidedBy,
-				output.Truncate(output.Dash(r.DecisionNote), 30),
+				expiredAt, reviewedAt, reviewerCol,
 			)
 			continue
 		}

@@ -15,15 +15,19 @@ func newActionListCommand(global *GlobalOptions) *cobra.Command {
 	opts := &actionListOpts{mine: true}
 
 	cmd := &cobra.Command{
-		Use:   "list",
+		Use:   "list [deployment]",
 		Short: "List your Trusted Action executions",
 		Long: helpListVsHistory + `
 
-Lists RC and MC targets unless --target is set.`,
-		Example: `  zoa action list
-  zoa action list --since 7d --status failed
+On the laptop, pass deployment (from zoa deployments) to reach Access; omit inside boundary (ZOA_API_URL).`,
+		Example: `  zoa action list us-east-1
+  zoa action list us-east-1 --since 7d --status failed
   zoa action list -t regional -o wide`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				opts.deployment = args[0]
+			}
 			return listActionExecutions(cmd.Context(), global, opts)
 		},
 	}
@@ -33,9 +37,12 @@ Lists RC and MC targets unless --target is set.`,
 
 // actionListOpts query filters for zoa action list and history.
 type actionListOpts struct {
+	deployment    string
 	mine          bool
 	target        string
 	status        string
+	approval      string
+	reviewer      string
 	action        string
 	operator      string
 	scope         string
@@ -51,6 +58,8 @@ type actionListOpts struct {
 func registerActionListFlags(cmd *cobra.Command, opts *actionListOpts, defaultLimit int) {
 	cmd.Flags().StringVarP(&opts.target, "target", "t", "", "Filter by target cluster")
 	cmd.Flags().StringVar(&opts.status, "status", "", "Filter by status")
+	cmd.Flags().StringVar(&opts.approval, "approval", "", "Filter by approval workflow (none|pending|approved|rejected)")
+	cmd.Flags().StringVar(&opts.reviewer, "reviewer", "", "Filter by reviewer uid")
 	cmd.Flags().StringVar(&opts.action, "action", "", "Filter by action name")
 	cmd.Flags().StringVar(&opts.scope, "scope", "", "Filter by credential scope (kube|aws)")
 	cmd.Flags().StringVar(&opts.actionType, "type", "", "Filter by type (read|write)")
@@ -77,6 +86,12 @@ func actionListQuery(opts *actionListOpts) url.Values {
 	}
 	if opts.status != "" {
 		query.Set("status", opts.status)
+	}
+	if opts.approval != "" {
+		query.Set("approval", opts.approval)
+	}
+	if opts.reviewer != "" {
+		query.Set("reviewer", opts.reviewer)
 	}
 	if opts.action != "" {
 		query.Set("action", opts.action)
@@ -112,6 +127,9 @@ func actionListQuery(opts *actionListOpts) url.Values {
 }
 
 func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *actionListOpts) error {
+	if err := resolveAccessDeployment(global, opts.deployment); err != nil {
+		return err
+	}
 	c, err := getClient(global)
 	if err != nil {
 		return err

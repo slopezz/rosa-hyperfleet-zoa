@@ -116,6 +116,16 @@ func runAction(ctx context.Context, global *GlobalOptions, opts *runOptions, act
 		return err
 	}
 
+	if isExecutionUUID(action) {
+		resp, err := c.DispatchExecution(ctx, action, &client.DispatchRequest{
+			Force: opts.force,
+		})
+		if err != nil {
+			return fmt.Errorf("dispatch failed: %w", err)
+		}
+		return finishRunAfterDispatch(ctx, global, opts, c, action, resp)
+	}
+
 	reasonValue, err := reason.Resolve(opts.reason)
 	if err != nil {
 		return err
@@ -136,7 +146,10 @@ func runAction(ctx context.Context, global *GlobalOptions, opts *runOptions, act
 	if err != nil {
 		return fmt.Errorf("dispatch failed: %w", err)
 	}
+	return finishRunAfterDispatch(ctx, global, opts, c, action, resp)
+}
 
+func finishRunAfterDispatch(ctx context.Context, global *GlobalOptions, opts *runOptions, c APIClient, action string, resp *client.DispatchResponse) error {
 	tags := formatTags(action, resp.Action, opts.force, opts.dryRun)
 
 	isAsync := resp.ExecutionMode == "async"
@@ -187,7 +200,6 @@ func runAction(ctx context.Context, global *GlobalOptions, opts *runOptions, act
 		return printRunResult(ctx, global, full)
 	}
 
-	// Only async with --wait reaches here; sync always returns terminal status inline.
 	if !isAsync {
 		return fmt.Errorf("unexpected non-terminal status %q from sync execution %s (server bug)", resp.Status, resp.ID)
 	}

@@ -1,6 +1,9 @@
 package breakglass
 
-import "github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+import (
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
+)
 
 func init() {
 	register(&Definition{
@@ -9,11 +12,17 @@ func init() {
 			Scope:       ScopeAWS,
 			Type:        TypeElevated,
 			Description: "PowerUserAccess with Deny guards on ZOA control-plane immutability.",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   1,
-				DefaultRequestHours: 8,
-			},
+			Authorization: approval.PeerBGAuth{
+				Checks: approval.Checks{
+					Directory:  true,
+					Title:      true,
+					TitleLevel: approval.TitleLevelStrict,
+					RootChain:  true,
+					Country:    false,
+				},
+				RequestHours: 8,
+				GrantHours:   1,
+			}.Catalog(),
 			Capabilities: []string{
 				"PowerUserAccess in the session account (e.g. EC2 terminate for stuck nodes on MC)",
 				"Immutability Deny: ZOA S3 artifacts, Dynamo rows/tables, ZOA Lambdas, boundary ECS Exec",

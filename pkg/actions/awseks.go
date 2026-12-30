@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 )
@@ -21,12 +22,14 @@ type listEKSClusters struct{}
 
 func (l *listEKSClusters) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:           "list_eks_clusters",
-		Scope:          ScopeAWS,
-		Type:           TypeRead,
-		ExecutionMode:  ExecutionModeSync,
-		Description:    "List all EKS clusters in the configured AWS region.",
-		Authorization:  AuthorizationConfig{Approval: "none"},
+		Name:          "list_eks_clusters",
+		Scope:         ScopeAWS,
+		Type:          TypeRead,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "List all EKS clusters in the configured AWS region.",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:    []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds: 60,
 		Examples: []string{
@@ -82,12 +85,14 @@ type describeEKSCluster struct{}
 
 func (d *describeEKSCluster) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:           "describe_eks_cluster",
-		Scope:          ScopeAWS,
-		Type:           TypeRead,
-		ExecutionMode:  ExecutionModeSync,
-		Description:    "Describe a specific EKS cluster.",
-		Authorization:  AuthorizationConfig{Approval: "none"},
+		Name:          "describe_eks_cluster",
+		Scope:         ScopeAWS,
+		Type:          TypeRead,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "Describe a specific EKS cluster.",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:    []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds: 60,
 		Examples: []string{
@@ -126,28 +131,9 @@ func describeCluster(ctx context.Context, client EKSClient, params *ExecutionPar
 	}
 
 	cluster := out.Cluster
-	detail := map[string]interface{}{
-		"name":            eksSafeStr(cluster.Name),
-		"arn":             eksSafeStr(cluster.Arn),
-		"status":          string(cluster.Status),
-		"version":         eksSafeStr(cluster.Version),
-		"platformVersion": eksSafeStr(cluster.PlatformVersion),
-		"endpoint":        eksSafeStr(cluster.Endpoint),
-		"roleArn":         eksSafeStr(cluster.RoleArn),
-	}
-
-	if cluster.KubernetesNetworkConfig != nil {
-		detail["serviceIpv4Cidr"] = eksSafeStr(cluster.KubernetesNetworkConfig.ServiceIpv4Cidr)
-	}
-	if cluster.ResourcesVpcConfig != nil {
-		detail["vpcId"] = eksSafeStr(cluster.ResourcesVpcConfig.VpcId)
-		detail["subnetIds"] = cluster.ResourcesVpcConfig.SubnetIds
-		detail["securityGroupIds"] = cluster.ResourcesVpcConfig.SecurityGroupIds
-		detail["endpointPublicAccess"] = cluster.ResourcesVpcConfig.EndpointPublicAccess
-		detail["endpointPrivateAccess"] = cluster.ResourcesVpcConfig.EndpointPrivateAccess
-	}
-	if cluster.CreatedAt != nil {
-		detail["createdAt"] = cluster.CreatedAt.Format("2006-01-02T15:04:05Z")
+	detail, err := awsSDKToOutputMap(cluster)
+	if err != nil {
+		return nil, fmt.Errorf("marshal EKS cluster %q: %w", name, err)
 	}
 
 	return &ActionResult{

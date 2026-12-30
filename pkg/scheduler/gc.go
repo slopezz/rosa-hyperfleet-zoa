@@ -17,12 +17,16 @@ import (
 // RunGC performs only the garbage collection phases. Called by the dedicated
 // "gc" EventBridge schedule (every 5m) as a catch-up for resources the
 // reconciler's 1-minute tick didn't fully process due to batch limits.
-// Runs TA cleanup (steps 1–3) then break-glass hygiene (steps 4–6).
+// Runs TA expire + cleanup (steps 1–4) then break-glass hygiene (steps 5–7); see worker-routes.md.
 func (r *Reconciler) RunGC(ctx context.Context) error {
 	start := time.Now()
 	r.logger.Info("garbage collector starting (dedicated GC tick)")
 
 	var phaseErrors int
+	if err := r.expireApprovalExecutions(ctx); err != nil {
+		logWorkerPhaseError(r.logger, err, PillarTA, workerPhaseExpireApproval)
+		phaseErrors++
+	}
 	if err := r.garbageCollect(ctx); err != nil {
 		logWorkerPhaseError(r.logger, err, PillarTA, "garbage_collect")
 		phaseErrors++
@@ -35,15 +39,15 @@ func (r *Reconciler) RunGC(ctx context.Context) error {
 		logWorkerPhaseError(r.logger, err, PillarTA, "cleanup_stale_must_gather_pods")
 		phaseErrors++
 	}
-	if err := r.breakglassExpireGrants(ctx); err != nil {
-		logWorkerPhaseError(r.logger, err, PillarBreakglass, "expire_grants")
+	if err := r.expireApprovalBreakglass(ctx); err != nil {
+		logWorkerPhaseError(r.logger, err, PillarBreakglass, workerPhaseExpireApproval)
 		phaseErrors++
 	}
-	if err := r.breakglassGarbageCollect(ctx); err != nil {
+	if err := r.garbageCollectBreakglass(ctx); err != nil {
 		logWorkerPhaseError(r.logger, err, PillarBreakglass, "garbage_collect")
 		phaseErrors++
 	}
-	if err := r.breakglassOrphanGC(ctx); err != nil {
+	if err := r.orphanGCBreakglass(ctx); err != nil {
 		logWorkerPhaseError(r.logger, err, PillarBreakglass, "orphan_gc")
 		phaseErrors++
 	}

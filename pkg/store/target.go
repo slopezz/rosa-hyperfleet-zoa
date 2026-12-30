@@ -23,6 +23,7 @@ type SSMAPI interface {
 type Target struct {
 	TargetID          string `json:"target_id"`
 	DeploymentName    string `json:"deployment_name"`
+	Environment       string `json:"environment,omitempty"`
 	VpcId             string `json:"vpc_id"`
 	SubnetIds         string `json:"subnet_ids"`
 	SecurityGroupId   string `json:"security_group_id"`

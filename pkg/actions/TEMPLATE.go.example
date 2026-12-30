@@ -37,7 +37,9 @@ func (a *myAction) Metadata() ActionMetadata {
 		Description: "Describe what this TA does in one sentence.",
 
 		// Approval: "none" (immediate), "1-peer", "2-peers", "2-seniors"
-		Authorization: AuthorizationConfig{Approval: "none"},
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 
 		// rc and/or mc ZOA endpoints where this TA is registered.
 		TargetTypes: []string{TargetTypeRC, TargetTypeMC},

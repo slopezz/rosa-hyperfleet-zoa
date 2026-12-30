@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 type BreakglassActivateEvent struct {
@@ -31,10 +32,9 @@ type BreakglassRequest struct {
 	RequestExpiresAt string                    `json:"request_expires_at,omitempty"`
 	GrantExpiresAt   string                    `json:"grant_expires_at,omitempty"`
 	ExpiredAt        string                    `json:"expired_at,omitempty"`
-	DecidedAt        string                    `json:"decided_at,omitempty"`
-	DecidedBy        string                    `json:"decided_by,omitempty"`
+	Reviewer         string                    `json:"reviewer,omitempty"`
+	ReviewedAt       string                    `json:"reviewed_at,omitempty"`
 	ActivateEvents   []BreakglassActivateEvent `json:"activate_events,omitempty"`
-	DecisionNote     string                    `json:"decision_note,omitempty"`
 	Kind             string                    `json:"kind,omitempty"`
 }
 
@@ -120,17 +120,17 @@ func (c *Client) GetBreakglassRequest(ctx context.Context, id string) (*Breakgla
 }
 
 type BreakglassListParams struct {
-	Mine         bool
-	Target       string
-	Profile      string
-	Operator     string
-	Status       string
-	Approval     string
-	DecidedBy    string
-	Since        string
-	DecidedSince string
-	Until        string
-	Limit        int
+	Mine          bool
+	Target        string
+	Profile       string
+	Operator      string
+	Status        string
+	Approval      string
+	Reviewer      string
+	Since         string
+	ReviewedSince string
+	Until         string
+	Limit         int
 }
 
 func (c *Client) ListBreakglassRequests(ctx context.Context, params *BreakglassListParams) (*BreakglassRequestList, error) {
@@ -154,14 +154,14 @@ func (c *Client) ListBreakglassRequests(ctx context.Context, params *BreakglassL
 		if params.Approval != "" {
 			q.Set("approval", params.Approval)
 		}
-		if params.DecidedBy != "" {
-			q.Set("decided_by", params.DecidedBy)
+		if params.Reviewer != "" {
+			q.Set("reviewer", params.Reviewer)
 		}
 		if params.Since != "" {
 			q.Set("since", params.Since)
 		}
-		if params.DecidedSince != "" {
-			q.Set("decided_since", params.DecidedSince)
+		if params.ReviewedSince != "" {
+			q.Set("reviewed_since", params.ReviewedSince)
 		}
 		if params.Until != "" {
 			q.Set("until", params.Until)
@@ -191,18 +191,32 @@ func (c *Client) ActivateBreakglass(ctx context.Context, id string) (*Breakglass
 	return &resp, nil
 }
 
-func (c *Client) Approve(ctx context.Context, compoundOrID, comment string) error {
-	body := map[string]string{}
-	if comment != "" {
-		body["comment"] = comment
-	}
-	return c.doV0(ctx, http.MethodPost, "/approve/"+url.PathEscape(compoundOrID), body, nil)
+func (c *Client) ApproveBreakglass(ctx context.Context, compoundOrID string) error {
+	path := "/breakglass/requests/" + url.PathEscape(compoundOrID) + "/approve"
+	return c.doV0(ctx, http.MethodPost, path, nil, nil)
 }
 
-func (c *Client) Reject(ctx context.Context, compoundOrID, comment string) error {
-	body := map[string]string{}
-	if comment != "" {
-		body["comment"] = comment
+func (c *Client) RejectBreakglass(ctx context.Context, compoundOrID string) error {
+	path := "/breakglass/requests/" + url.PathEscape(compoundOrID) + "/reject"
+	return c.doV0(ctx, http.MethodPost, path, nil, nil)
+}
+
+func (c *Client) ApproveExecution(ctx context.Context, compoundOrID string) error {
+	path := "/trusted-actions/runs/" + url.PathEscape(compoundOrID) + "/approve"
+	return c.doV0(ctx, http.MethodPost, path, nil, nil)
+}
+
+func (c *Client) RejectExecution(ctx context.Context, compoundOrID string) error {
+	path := "/trusted-actions/runs/" + url.PathEscape(compoundOrID) + "/reject"
+	return c.doV0(ctx, http.MethodPost, path, nil, nil)
+}
+
+func (c *Client) DispatchExecution(ctx context.Context, executionID string, req *DispatchRequest) (*DispatchResponse, error) {
+	longClient := c.WithTimeout(16 * time.Minute)
+	var resp DispatchResponse
+	path := "/trusted-actions/" + url.PathEscape(executionID) + "/run"
+	if err := longClient.doV0(ctx, http.MethodPost, path, req, &resp); err != nil {
+		return nil, err
 	}
-	return c.doV0(ctx, http.MethodPost, "/reject/"+url.PathEscape(compoundOrID), body, nil)
+	return &resp, nil
 }

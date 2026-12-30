@@ -2,18 +2,18 @@
 
 | Field            | Value                                                                                                                                                                                                                                           |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**       | Proposal + **interim infra in progress** (static central S3 directory; approval logic in ZOA still epic work)                                                                                                                                   |
-| **Last updated** | 2025-12-29                                                                                                                                                                                                                                      |
+| **Status**       | **Peer workflow v1 shipped** on `feat/approval-workflow` / landing to `main`: `pkg/approval`, pillar HTTP, CLI dispatch, Worker expire, Seaplane `ZOA_APPROVAL_*` + directory env on Access/API. **Operational truth:** [approval-workflow.md](approval-workflow.md). This file keeps **decisions + delivery history**; sections below may still read like a proposal where not yet refreshed. **Open:** observability, dedicated peer e2e, IdC directory provider. |
+| **Last updated** | 2026-12-30                                                                                                                                                                                                                                      |
 | **Tracking**     | Jira epic **ROSAENG-60292** (paste from local drafts; not stored in this repo)                                                                                                                                                                  |
 | **Related**      | [Approval workflow (today)](approval-workflow.md) · [Gist (target authZ)](https://gist.github.com/jmelis/cf4d564ff34909f208557315fd71eed0) · [ROSAENG-74932](https://redhat.atlassian.net/browse/ROSAENG-74932) (IC operator access — deferred) |
 
-This document captures **decisions we want to make** and **a direction for implementation**. It supplements [approval-workflow.md](approval-workflow.md), which describes what is already in the tree. Nothing here is a frozen contract until the epic lands and docs are updated accordingly.
+This document records **product and engineering decisions** for peer approval. **Implemented behavior** and **tier × env × catalog** are in [approval-workflow.md](approval-workflow.md) (see [Policy by tier](approval-workflow.md#policy-by-tier-interim-s3-directory)). Code (`pkg/approval`, Seaplane Terraform) wins on conflict until this doc is updated.
 
 ## Goals
 
 1. **One shared approval model** for Trusted Actions (TA) and break-glass — same vocabulary, shared library code, aligned Dynamo columns where rows represent approvable work.
 2. **Peer approval** when catalog metadata requires it (`authorization.approval` ≠ `"none"`), with **identity from SigV4 / SAML** (operator UID), never from an untrusted client field.
-3. **Explicit human steps** — approving a request must **not** auto-run the underlying operation (TA dispatch or break-glass activate). The requester chooses **when** to execute after approval (break-glass already does this with `activate`; TA must gain an equivalent).
+3. **Explicit human steps** — approving a request must **not** auto-run the underlying operation (TA dispatch or break-glass activate). The requester chooses **when** to execute after approval — break-glass **`activate`**, TA **`zoa action run <execution-uuid>`** / `…/dispatch` on API (**shipped**).
 4. **Usable laptop and boundary paths** — approvers on the laptop talk to **Access**; approvers inside a boundary talk to **API** for that deployment. Routing must be **obvious from the CLI**, not table probing by UUID.
 5. **Interim org data without IAM Identity Center** — a **minimal, environment-scoped** employee snapshot for approver eligibility until IdC/Rover integration is available.
 
@@ -64,7 +64,7 @@ These apply to every story under **ROSAENG-60292**. They are intentional guardra
 | **ZOA environment**                | Short tier id on **Access + API** Lambdas (`ZOA_ENVIRONMENT`) and in central **deployment SSM** for CLI (`zoa deployments` / `targets`). Policy merge uses **Lambda env**, not session overrides. See [ZOA environment](#zoa-environment).                                                                                                                                                                                                                                                                   |
 | **Single peer review**             | **One** human **approve** or **reject** per row (no quorum, no second signature). Persist **`reviewer`** + **`reviewed_at`** + **`approval`**. Empty approve/reject body. **No Dynamo migration** — greenfield fields only.                                                                                                                                                                                                                                                                                  |
 | **POC break-glass approval**       | Pre-epic break-glass peer code is **non-functional placeholder** — **100% replaced** by this design; **no** backward compatibility. **No Lambda auto-approve on create** (delete `ApproveBreakglassOnCreateWhenNoPeerWorkflow` / synthetic `"auto"` approver).                                                                                                                                                                                                                                               |
-| **When approval workflow applies** | **Only** when the pillar catalog defines **`authorization.approval`** as a **peer object** (e.g. `required_title`), **not** the literal **`none`**. Then row starts **`approval=pending`** until **`POST …/approve`** or **`reject`**. **`authorization.approval: none`** → **always fast path**: no approve HTTP; **`approval=none`** on the row; run / request→activate like today. **Tier flags never turn workflow on** — they only constrain _who_ may approve when the catalog already required peers. |
+| **When approval workflow applies** | **Only** when the pillar catalog defines **`authorization.approval`** as a **peer object** with **`checks`** (not the scalar **`none`**). Then row starts **`approval=pending`** until **`POST …/approve`** or **`reject`**. **`authorization.approval: none`** → **fast path**: no approve HTTP; **`approval=none`** on the row. **Tier `ZOA_APPROVAL_ENFORCE_*` flags never turn workflow on** — they only gate _which reviewer checks run_ when the catalog already required peers. |
 | **Self-review**                    | **`reviewer == operator`** on approve/reject. **Go** gate: **`ZOA_APPROVAL_ALLOW_SELF_APPROVAL`** (humans) **or** **`ZOA_APPROVAL_E2E_OPERATOR_UIDS`** (`seaplane-e2e`). **One Rego** — see [Authorization policy](#authorization-policy).                                                                                                                                                                                                                                                                   |
 | **Catalog `approval: none`**       | **No approval workflow** — not “elevated bar absent but still approve HTTP.” Row column **`approval=none`** (not empty, not synthetic `approved`). **Trusted Actions** may use `none` for most actions.                                                                                                                                                                                                                                                                                                      |
 | **Break-glass catalog**            | **Every shipped profile** uses a **peer object** in `authorization.approval` (not `none`). Ephemeral tiers use **`allow_self_approval`** so the requester can call approve; production-class tiers require a different peer.                                                                                                                                                                                                                                                                                 |
@@ -75,11 +75,11 @@ These apply to every story under **ROSAENG-60292**. They are intentional guardra
 
 | Area                | Today                                                                                                                                                           |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Catalog             | Shipped metadata still shows `authorization.approval: "none"` — today that incorrectly **skips** approve via auto-approve; epic **removes** that behavior.      |
+| Catalog             | Shipped **break-glass** profiles and **`reboot_rds_instance`** use peer **`checks`** (`directory`, `title`, `title_level`, `root_chain`, `country`); most other TAs use **`approval: "none"`**. |
 | Break-glass rows    | Split **`status`** (lifecycle) and **`approval`** (peer outcome). Pre-epic paths (**auto-approve on create**, `"auto"` approver) are **deleted**, not migrated. |
 | Break-glass UX      | **Four human steps:** `request` → **`approve`** (laptop or boundary; may be self on ephemeral) → **`activate`** (boundary only; credentials).                   |
-| TA rows             | Single lifecycle `status`; no `approval` column yet; dispatch is not approval-gated.                                                                            |
-| HTTP approve/reject | Shared `POST /api/v0/approve/{id}` and `/reject/{id}` on Access and API — **provisional**: probes break-glass table, then executions (TA returns **501**).      |
+| TA rows             | **`status`** lifecycle + **`approval`** column; peer path: approve does **not** dispatch — operator **`zoa action run <uuid>`** on API only.                                                                 |
+| HTTP approve/reject | Pillar routes on Access + API (`breakglass/requests/…`, `trusted-actions/runs/…`); legacy shared `/approve/{id}` removed.                                        |
 | Laptop CLI          | `zoa approve <deployment>/<request-id>` / `zoa reject …` → Access (compound id for deployment routing only).                                                    |
 | Identity            | Operator from authenticated principal ([identity bridge](identity-bridge.md) on API; Access uses STS session name / ARN tail).                                  |
 
@@ -122,7 +122,7 @@ The snapshot is **organizational policy input**, not authentication.
 - [Attribute mappings concept](https://docs.aws.amazon.com/singlesignon/latest/userguide/attributemappingsconcept.html) (`${path:title}`, `${path:enterprise.manager.value}`, …).
 - [AWS sample AD → SCIM sync](https://github.com/aws-samples/aws-iam-identity-center-scim-sync/blob/main/UserAndGroupSCIM-Sync.ps1) (shows `title` on the SCIM user object).
 
-**Policy implication:** **`required_title`** is IC band keywords on the **raw `title` string**; **people managers** are recognized in Rego (see [Title and manager rules](#title-and-manager-rules)). **`manager`** DN fields build the org chain toward **`ZOA_APPROVAL_ROOT_APPROVER_UIDS`** when enforced.
+**Policy implication:** At approve time Rego evaluates **`peer.required_title`** (IC keywords resolved from catalog **`title` + `title_level`** and Lambda **`ZOA_APPROVAL_TITLE_MIN_LEVEL_*`**) on the **reviewer** entry only — not the operator/requester. **People managers** are recognized in Rego (see [Title and manager rules](#title-and-manager-rules)). **`manager`** DN fields build the chain toward **`ZOA_APPROVAL_ROOT_APPROVER_UIDS`** when **`checks.root_chain`** and **`ZOA_APPROVAL_ENFORCE_REVIEWER_ROOT_CHAIN`** apply.
 
 No email in the object. Directory scope: **current ROSA / Seaplane operators** (hand-maintained v1; IdC provider later).
 
@@ -183,39 +183,47 @@ The employee snapshot bucket lives in the **central** account (internal-managed)
 
 Baked at deploy from **central SSM** (internal `control-account`); **not** loaded per request. **Temporary** until `identity_center` directory provider exists.
 
-| Variable                              | Purpose                                                                                                                                                                                                               |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ZOA_APPROVAL_DIRECTORY_BUCKET`       | Central bucket (`rosa-seaplane-zoa-approval-directory-<central_account_id>-us-east-1-an`; region in name — interim reader uses `us-east-1` in code)                                                                   |
-| `ZOA_APPROVAL_DIRECTORY_KEY`          | `directory.json`                                                                                                                                                                                                      |
-| `ZOA_APPROVAL_ROOT_APPROVER_UIDS`     | Comma-separated root UIDs (internal `env.hcl` → SSM `root_approver_uids`)                                                                                                                                             |
-| `ZOA_APPROVAL_ALLOW_SELF_APPROVAL`    | Humans may self-approve on this deployment (ephemeral). **Go** gate only.                                                                                                                                             |
-| `ZOA_APPROVAL_E2E_OPERATOR_UIDS`      | Prow/CI session uids (`seaplane-e2e`). Set once in `config/defaults.yaml`. **Go** allows **`reviewer == operator`** when `ALLOW_SELF_APPROVAL=false`; Rego **`skip_directory`** / **`skip_title`** / **`skip_root`**. |
-| `ZOA_APPROVAL_ENFORCE_ROOT_APPROVERS` | Passed into Rego: run **`manager`** → **`ROOT_APPROVER_UIDS`** rules when `true`.                                                                                                                                     |
-| `ZOA_ENVIRONMENT`                     | Tier label for ops/CLI (`eph-dev`, `eph-ci`, `int`, …) — not an HTTP override                                                                                                                                         |
+| Variable | Purpose |
+| -------- | ------- |
+| `ZOA_APPROVAL_DIRECTORY_BUCKET` | Central snapshot bucket name. **Not** in SSM or `config/` — Terraform derives it at apply when `zoa_approval_directory_central_account_id` + `zoa_approval_root_approver_uids` are both set (MC: pipeline `CENTRAL_ACCOUNT_ID`; RC: central account id). Formula matches internal: `rosa-seaplane-zoa-approval-directory-<central_account_id>-us-east-1-an` (`approval-directory.tf`). JSON payload stays in S3 only. |
+| `ZOA_APPROVAL_DIRECTORY_KEY` | Object key — constant `directory.json` (Terraform local, same as internal). |
+| `ZOA_APPROVAL_ROOT_APPROVER_UIDS` | Comma-separated root UIDs. **Central SSM** `/infra/zoa/approval-directory/root_approver_uids` → RC/MC provision → `TF_VAR_*` → Lambda (see [SSM handoff](#infrastructure-ownership-internal-vs-rosa-seaplane)). |
+| `ZOA_APPROVAL_ALLOW_SELF_APPROVAL` | Humans may **`reviewer == operator`** (Go gate before Rego). Pipeline: `zoa_approval_allow_self_approval` in `config/*/defaults.yaml`. |
+| `ZOA_APPROVAL_E2E_OPERATOR_UIDS` | CI UIDs (`seaplane-e2e`); self-approve when `ALLOW_SELF=false`; sets all **`skip_*`** on self (Go fast path). Pipeline: `zoa_approval_e2e_operator_uids`. |
+| `ZOA_APPROVAL_ENFORCE_REVIEWER_DIRECTORY` | Tier gate × catalog `checks.directory` — reviewer must appear in snapshot. From `config/` → pipeline JSON (`zoa_approval_enforce_reviewer_*`). |
+| `ZOA_APPROVAL_ENFORCE_REVIEWER_ROOT_CHAIN` | Tier gate × catalog `checks.root_chain` — reviewer manager chain reaches root UIDs. |
+| `ZOA_APPROVAL_ENFORCE_REVIEWER_TITLE` | Tier gate × catalog `checks.title` — reviewer title vs `peer.required_title`. |
+| `ZOA_APPROVAL_ENFORCE_REVIEWER_COUNTRY` | Tier gate × catalog `checks.country` — reviewer country vs `ZOA_APPROVAL_REQUIRED_COUNTRY` when set. |
+| `ZOA_APPROVAL_TITLE_MIN_LEVEL_DEFAULT` | IC **band** floor when catalog `checks.title` ∧ `ZOA_APPROVAL_ENFORCE_REVIEWER_TITLE` and `checks.title_level: default`. Pipeline: `zoa_approval_title_min_level_default` (e.g. ephemeral `associate`, int/stage `principal`). |
+| `ZOA_APPROVAL_TITLE_MIN_LEVEL_STRICT` | Same gates; used when `checks.title_level: strict`. Pipeline: `zoa_approval_title_min_level_strict`. |
+| `ZOA_APPROVAL_REQUIRED_COUNTRY` | Required reviewer country when country check active (read in ZOA; wire in Seaplane when needed). |
+| `ZOA_ENVIRONMENT` | Short tier (`eph-dev`, `eph-ci`, `int`, `stage`) — label on Lambdas/SSM from `zoa_environment.tf`; enforce flags are separate config keys. |
 
 Directory JSON and root approver UIDs stay in **rosa-seaplane-internal** (S3 + SSM). Public **rosa-seaplane** only threads coordinates into Lambda env. **No automated directory updates** in v1.
 
 **Freshness:** optional `LastModified` gates later; not required for a rarely edited static Seaplane-team file.
 
-## Shared approval package
+## Shared approval package (**shipped: `pkg/approval/`**)
 
-Introduce something like **`pkg/approval/`** (name TBD) used by both pillars:
+**`pkg/approval/`** is the shared library for both pillars (no longer TBD):
 
-| Responsibility             | Today                                                      | Target                                                 |
-| -------------------------- | ---------------------------------------------------------- | ------------------------------------------------------ |
-| Peer approve / reject core | `pkg/api/breakglass_workflow.go`, `breakglass_approval.go` | Shared functions + HTTP adapters per pillar            |
-| `NeedsApproval` / metadata | `pkg/breakglass/approval.go`, `pkg/actions`                | Thin wrappers; shared `authorization.approval` parsing |
-| Policy evaluation          | (future)                                                   | `Directory` interface + Go or embedded OPA             |
-| Audit helpers              | scattered                                                  | consistent `reviewer`, snapshot metadata               |
+| Piece | Location |
+| ----- | -------- |
+| Catalog `checks` + `ResolvePeerPolicy` | `catalog.go`, `catalog_auth.go` |
+| Lambda settings → peer spec | `settings.go`, `policy.go` |
+| S3 `directory.json` load | `directory.go` |
+| Manager chain → root UIDs | `manager_chain.go` |
+| Embedded Rego + eval | `rego/policy.rego`, `rego_eval.go`, `decision.go` |
+| Approve/reject on rows | `Engine` in `decision.go`; called from `pkg/api/*_service.go` |
 
-Break-glass-specific **activate** and TA-specific **dispatch** stay in their handlers; only the **decision workflow** is shared.
+HTTP adapters stay per pillar (`breakglass_approval.go`, `execution_approval.go`, `access_breakglass.go`). **Activate** (BG) and **dispatch** (TA) remain in those handlers after `approval=approved`.
 
 ### Environment-specific approval
 
 | Layer           | Source                                                                   | Example                                                                                       |
 | --------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| **Action risk** | TA / break-glass catalog                                                 | `authorization.approval: none` or peer object (`required_title`, optional `required_country`) |
-| **Tier gates**  | **`ZOA_APPROVAL_*`** — see [Authorization policy](#authorization-policy) |
+| **Action risk** | TA / break-glass catalog (`pkg/approval`) | `authorization.approval: none` **or** peer object with **`checks`** |
+| **Tier gates**  | Seaplane → **`ZOA_APPROVAL_*`** — [Authorization policy](#authorization-policy) · [tier matrix](approval-workflow.md#policy-by-tier-interim-s3-directory) |
 
 **Effective policy at approve time** = catalog for the row’s action/profile (API resolves from code) **+** tier overrides from **`ZOA_ENVIRONMENT`** on the **Lambda**. **Session does not override tier.**
 
@@ -227,31 +235,24 @@ Risk varies **per TA/BG** (catalog). Self-approval and root-chain vary **per dep
 
 **Short tier id** (examples): `eph-ci`, `eph-dev`, `int`, `stage`, `prod`.
 
-**Today in rosa-seaplane there is no ZOA short-env field** — only:
+**Implemented in rosa-seaplane (approval epic):** **`environment_short`** in `config/<env>/defaults.yaml` — same inheritance path as **`deployment_name`** → pipeline `terraform.json` → Terraform → Lambda **`ZOA_ENVIRONMENT`** and SSM deployments **`environment`**.
 
 | Concept                 | Where                                          | Ephemeral nuance                                                                                                                                                                                               |
 | ----------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`{{ environment }}`** | Render context                                 | Always the **config folder** name: `ephemeral`, `integration`, `stage`, `production` — **not** `eph-ci` / `eph-dev`.                                                                                           |
-| **`deployment_name`**   | `config/defaults.yaml` + templates → Terraform | Per instance: `us-east-1-<eph_prefix>`; threaded to Lambdas as **`ZOA_DEPLOYMENT`** / discovery SSM.                                                                                                           |
-| **`ci` flag**           | `render.py` when `eph_prefix` + `BUILD_ID`     | Selects **eph-ci pool** (DNS `eph-ci0`, central `rosa-seaplane-ci`, …) vs **eph-dev** when false — still under single `config/ephemeral/`. See `config/ephemeral/defaults.yaml` TODO on splitting env configs. |
+| **`{{ environment }}`** | Render context                                 | Config folder name: `ephemeral`, `integration`, `stage`, … — **not** `eph-ci` / `eph-dev`.                                                                                                                   |
+| **`deployment_name`**   | `config/defaults.yaml` + env overrides         | Per instance: `us-east-1-<eph_prefix>`; Lambdas / discovery SSM.                                                                                                           |
+| **`environment_short`** | `config/<env>/defaults.yaml`                   | `int`, `stage`, `eph-dev`, `eph-ci` (ephemeral sets per pool in `config/ephemeral/defaults.yaml` + mc-only). **Not** the pipeline platform `environment` string.                                            |
 
-**rosa-seaplane-internal** **does** split pools: `infra/environments/eph-dev/env.hcl` vs `eph-ci/env.hcl` with **`environment_short`** `eph-dev` / `eph-ci` (separate control accounts, DNS, `infra/accounts/eph-{dev,ci}/`).
+**rosa-seaplane-internal** splits pools (`eph-dev` / `eph-ci` `env.hcl`); public seaplane uses one `config/ephemeral/` with distinct **`environment_short`** values per pool.
 
-**Proposed `zoa_environment` (config SSOT — underscore key in YAML, not a dotted path):**
+| Layer                         | Deployment identity | Short tier (`environment_short`) |
+| ----------------------------- | ------------------- | -------------------------------- |
+| **config/**                   | `deployment_name`   | `environment_short`              |
+| **pipeline `terraform.json`** | `deployment_name`   | `environment_short`              |
+| **Lambda env**                | `ZOA_DEPLOYMENT_NAME` (where wired) | **`ZOA_ENVIRONMENT`**    |
+| **Central SSM JSON**          | `deployment_name` | **`environment`**                |
 
-**Config placement (seaplane):** top-level **`zoa_environment:`** next to **`deployment_name:`** in `config/*/defaults.yaml` — same “identity of this deployment” scope as `deployment_name`, not a lambda tuning knob. (In review comments you may see `regional_cluster.zoa_environment` — that dot only means “nested under the `regional_cluster` YAML block”; we are **not** using that nesting for this field.)
-
-| Layer                         | Deployment identity                                                      | Short tier                                                         |
-| ----------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| **config/**                   | `deployment_name`                                                        | `zoa_environment`                                                  |
-| **pipeline `terraform.json`** | `deployment_name`                                                        | `zoa_environment`                                                  |
-| **Lambda env**                | `ZOA_DEPLOYMENT` (boundary) / docs & e2e often **`ZOA_DEPLOYMENT_NAME`** | **`ZOA_ENVIRONMENT`**                                              |
-| **Central SSM JSON**          | `deployment_name`                                                        | `zoa_environment` (CLI first column; name aligned with config key) |
-| **MC pipeline input**         | `zoa_deployment_name` (today = `deployment_name` alias)                  | add `zoa_environment` when MC needs tier                           |
-
-Values: `config/integration/defaults.yaml` → `int`; `stage` → `stage`; `production` → `prod`; `config/ephemeral/defaults.yaml` → `{% if ci %}eph-ci{% else %}eph-dev{% endif %}` (same `ci` flag as DNS pool).
-
-**E2E:** export **`ZOA_ENVIRONMENT`** beside **`ZOA_DEPLOYMENT_NAME`**, **`ZOA_RC_API_URL`**, **`ZOA_MC_API_URL`** — ephemeral `record_ready_environment` / Terraform RC **output** `zoa_environment` (same pattern as `deployment_name` from `tf-outputs.json`); Prow `ci/e2e-hooks` / creds dir when wired for zoa jobs.
+**E2E:** ephemeral `record_ready_environment` threads **`ZOA_ENVIRONMENT`** (arg 8) like **`deployment_name`**.
 
 **CLI:** first column **ENVIRONMENT** on **`zoa deployments`** and **`zoa targets`**.
 
@@ -268,15 +269,36 @@ Values: `config/integration/defaults.yaml` → `int`; `stage` → `stage`; `prod
 
 #### Catalog `authorization.approval` (exactly one shape)
 
-| Value                                                                    | Workflow? | Row `approval` at create |
-| ------------------------------------------------------------------------ | --------- | ------------------------ |
-| **`none`** (scalar / enum — not an object)                               | **No**    | **`none`**               |
-| **Object** with **`required_title`** (+ optional **`required_country`**) | **Yes**   | **`pending`**            |
+| Value | Workflow? | Row `approval` at create |
+| ----- | --------- | ------------------------ |
+| **`none`** (scalar) | **No** | **`none`** |
+| **Object** with **`checks`** | **Yes** | **`pending`** |
 
-| Object field           | Meaning                                                                                                                                                                                                                                                              |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`required_title`**   | Minimum **individual-contributor** bands (Rego keywords) for **self-approve** (requester `title`). **Peer** approvers who are **people managers** pass title check **without** listing every manager band — see [Title and manager rules](#title-and-manager-rules). |
-| **`required_country`** | Omit or empty = no check (v1 always empty).                                                                                                                                                                                                                          |
+Wire shape (JSON):
+
+```json
+"approval": {
+  "checks": {
+    "directory": true,
+    "title": true,
+    "title_level": "default",
+    "root_chain": true,
+    "country": false
+  }
+}
+```
+
+| `checks` field | Meaning |
+| -------------- | ------- |
+| **`directory`** | When true (and tier `ENFORCE_REVIEWER_DIRECTORY`), reviewer must exist in snapshot. |
+| **`title`** | When true (and tier `ENFORCE_REVIEWER_TITLE`), reviewer title rules apply. |
+| **`title_level`** | **`default`** or **`strict`** — when **`checks.title`** is true **and** tier **`ZOA_APPROVAL_ENFORCE_REVIEWER_TITLE`** is true, `ResolvePeerPolicy` picks `ZOA_APPROVAL_TITLE_MIN_LEVEL_DEFAULT` or `ZOA_APPROVAL_TITLE_MIN_LEVEL_STRICT` for `peer.required_title` at approve time. If either gate is false, the floor env is not applied. |
+| **`root_chain`** | When true (and tier `ENFORCE_REVIEWER_ROOT_CHAIN`), reviewer must reach `ROOT_APPROVER_UIDS`. |
+| **`country`** | When true (and tier + `REQUIRED_COUNTRY`), reviewer country must match. |
+
+**Legacy parse:** top-level **`required_title`** (no `checks`) maps to `title: true`, `title_level: default`, `root_chain: true`, `directory: true`. **Legacy JSON** `"title": "strict"` inside `checks` unmarshals to `title: true`, `title_level: strict`.
+
+Authoring in Go: **`approval.PeerBGAuth`** / **`approval.PeerTAAuth`** with explicit **`Checks`** fields — see [Policy by tier](approval-workflow.md#policy-by-tier-interim-s3-directory).
 
 **Not in catalog (v1):** `min_approvers`, multi-approver counts, `peer_decisions[]`, or approve/reject body fields — one **`reviewer`** per row only.
 
@@ -345,28 +367,24 @@ Example catalog values (conformance caps elevated grants):
 | `request_hours`                  | 24      | 8–24        | 24  |
 | `grant_hours` / `dispatch_hours` | 4       | 1–2         | 4   |
 
-**Tier gates** (seaplane → Lambda env for **this deployment only**):
+### Tier gates (Seaplane → Lambda env for this deployment)
 
-| Lambda env (names TBD in seaplane PR)     | Meaning                                                                                                  |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **`ZOA_APPROVAL_ALLOW_SELF_APPROVAL`**    | **Go** — humans may self-approve on this deployment.                                                     |
-| **`ZOA_APPROVAL_E2E_OPERATOR_UIDS`**      | **`seaplane-e2e`** in root `config/defaults.yaml`; Rego **`skip_title`** so CI never needs LDAP `title`. |
-| **`ZOA_APPROVAL_ENFORCE_ROOT_APPROVERS`** | Rego toggle for **`manager`** → **`ROOT_APPROVER_UIDS`** rules.                                          |
-
-**Seaplane config wiring (inheritance — not a multi-env map in one file):**
+| Source | Variables |
+| ------ | --------- |
+| **`config/*/defaults.yaml` → pipeline JSON** | `zoa_approval_allow_self_approval`, `zoa_approval_e2e_operator_uids`, `zoa_approval_title_min_level_default`, `zoa_approval_title_min_level_strict` |
+| **`config/` → pipeline JSON** | `zoa_approval_enforce_reviewer_directory`, `…_root_chain`, `…_title`, `…_country` (all four `ENFORCE_REVIEWER_*` on Access + API Lambdas) |
+| **Central SSM → pipeline** | `zoa_approval_root_approver_uids` → `ZOA_APPROVAL_ROOT_APPROVER_UIDS` |
 
 ```text
-config/defaults.yaml                    → zoa_approval_e2e_operator_uids: seaplane-e2e; allow_self_approval: false; enforce_root_approvers: true
-config/<environment>/defaults.yaml      → override per environment (integration, ephemeral, stage, …)
-config/<environment>/<region>.yaml      → optional regional override
-render.py → pipeline-*-inputs/terraform.json → Terraform → Lambda environment for that RC/MC deploy
+config/defaults.yaml + config/<env>/defaults.yaml
+  → uv run scripts/render.py → deploy/.../pipeline-*-inputs/terraform.json
+  → Terraform RC/MC apply → ZOA_APPROVAL_* on zoa-lambda + zoa-access
+config/*/defaults.yaml + render → pipeline JSON → TF_VAR_* → ZOA_APPROVAL_* on Lambdas (ZOA_ENVIRONMENT still from zoa_environment.tf)
 ```
 
-Each **deployment** gets **one** `ZOA_ENVIRONMENT` value and **one** pair of booleans at apply time — e.g. ephemeral overrides only in `config/ephemeral/defaults.yaml`, not a single YAML listing every tier. Same pattern as `zoa_lambda_image_tag` (default in root `defaults.yaml`, ephemeral may override via provision-override / env file — not “all environments in one struct”).
+Full **checks × env** matrix: [approval-workflow.md#policy-by-tier-interim-s3-directory](approval-workflow.md#policy-by-tier-interim-s3-directory).
 
-**`ZOA_APPROVAL_ROOT_APPROVER_UIDS`**: always from SSM; **`ENFORCE_ROOT_APPROVERS`** turns Rego root rules on/off. Details: [Authorization policy](#authorization-policy).
-
-**`c` / `required_country`:** optional in JSON; empty `c` = no country check until catalog sets `required_country`.
+**Country:** catalog `checks.country: true` requires tier `ENFORCE_REVIEWER_COUNTRY` and non-empty `ZOA_APPROVAL_REQUIRED_COUNTRY` when enabled. Snapshot field **`c`** is the reviewer country code.
 
 ### CLI `--wait` behavior (explicit)
 
@@ -498,12 +516,7 @@ Same **`approval`** column, **`reviewer`** / **`reviewed_at`**. List/history: **
 
 ### Remove Worker auto-dispatch (not the whole Worker)
 
-Today’s tree already contains a **planned** path documented in [worker-routes.md](worker-routes.md):
-
-- Reconciler **`dispatchApproved`** scans `EXECUTION_TABLE` for `status=approved`, transitions to `dispatched`, and **self-invokes** Worker with `route=execute`.
-- **`runDispatchedExecution`** performs sync/async TA work for that row.
-
-That path exists for a future “approve then Worker runs it” model. **We will not ship that model.**
+**Implemented (do not resurrect):** an older design had reconciler **`dispatchApproved`** + Worker **`route=execute`**. That path was **removed**; [worker-routes.md](worker-routes.md) now documents **`expireApprovalExecutions`** and API-only dispatch.
 
 | Remove / change                                                                               | Keep on Worker                                                                                                      |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -512,8 +525,6 @@ That path exists for a future “approve then Worker runs it” model. **We will
 | TA flow: `approval=approved` → Worker dispatch                                                | TA flow: `approval=approved` → wait → **API dispatch** on explicit requester action                                 |
 
 After the epic, **peer-approved TAs dispatch only when the requester calls the API** (from boundary via **`zoa action run <execution-uuid>`** — same shape as `get` / `logs`; see [Dual-mode `zoa action run`](#dual-mode-zoa-action-run-catalog-create-vs-approved-dispatch)). Worker remains for async Job polling and hygiene — not for “someone approved, surprise execution.”
-
-Update **worker-routes.md** and metrics when this lands so operators are not told to expect reconciler dispatch.
 
 ### DynamoDB and Terraform (no approval-specific GSI)
 
@@ -531,7 +542,7 @@ Peer approval does **not** add a DynamoDB GSI on an `approval` attribute. Existi
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `approval` → `approved` / `rejected`               | **Access** or **API** (HTTP approve/reject)                                                                  |
 | `status` → `active` / `dispatched` / run terminals | **API** (activate, dispatch)                                                                                 |
-| `status` → **`expired`**                           | **Worker** (`breakglassExpireGrants`; TA pending expire when implemented) — **`approval` unchanged** (audit) |
+| `status` → **`expired`**                           | **Worker** (`expireApprovalBreakglass`; TA **`expireApprovalExecutions`**) — **`approval` unchanged** (audit) |
 | **`targetStatusKey`**                              | **API** on approve (recalc suffix); **API** on activate/dispatch/terminal transitions; **Worker** on expire  |
 
 **Legacy `dispatchApproved`** queried `target-status-index` with lifecycle **`status=approved`** — delete with auto-dispatch; **no replacement GSI**.
@@ -541,7 +552,7 @@ Peer approval does **not** add a DynamoDB GSI on an `approval` attribute. Existi
 | Approve / reject                                | `GetItem` + `UpdateItem` on table PK (`executionId` / break-glass `requestId`)                             |
 | Fleet / history with `--approval`, `--reviewer` | Existing **`date-bucket-index`** + `FilterExpression` (same pattern as target/status/action filters today) |
 
-**Seaplane Terraform (this epic):** wire central **`ZOA_APPROVAL_*`** and S3 read IAM on **Access** and **API** Lambdas only (not Worker). **Executions table** schema may gain an **`approval`** attribute on items; **no table/GSI change** required for v1. **Gap (78406):** **Access** still needs **`EXECUTION_TABLE`** env + DynamoDB IAM if laptop **`zoa action approve`** should mutate TA rows (today break-glass paths dominate on Access; TA laptop approve is not fully wired). **ADR + inline Terraform comments** — see [Seaplane ADR and module comments](#seaplane-adr-and-module-comments-rosa-seaplane).
+**Seaplane Terraform (shipped on approval branch):** central **`ZOA_APPROVAL_*`**, derived **`ZOA_APPROVAL_DIRECTORY_*`**, S3 read IAM on **Access** and **API** only (not Worker). Execution items carry **`approval`** + clock fields in application schema; **no table/GSI change** for v1. **Access:** `EXECUTION_TABLE` env + DynamoDB IAM when `executions_table_name` is set — laptop **`zoa action approve|reject <deployment>/<id>`** uses `ApproveExecutionRequest` in `access_breakglass.go`. **ADR + module comments** — [Seaplane ADR and module comments](#seaplane-adr-and-module-comments-rosa-seaplane) (some seaplane docs may still lag until merged).
 
 ### TA requester UX (SRE-simple: id only on the second step)
 
@@ -767,14 +778,17 @@ flowchart TD
 
 ### Rego `input` flags (Go-computed)
 
-| Field                                       | Meaning                                                                                                        |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `self_review`                               | `reviewer == operator`                                                                                         |
-| `reviewer_is_e2e_operator`                  | `reviewer ∈ E2E_OPERATOR_UIDS` (`seaplane-e2e`)                                                                |
-| `enforce_root_approvers`                    | from **`ZOA_APPROVAL_ENFORCE_ROOT_APPROVERS`**                                                                 |
-| `skip_directory`, `skip_title`, `skip_root` | **`true`** when **`reviewer_is_e2e_operator && self_review`**; `skip_root` also when `!enforce_root_approvers` |
+| Field | Meaning |
+| ----- | ------- |
+| `self_review` | `reviewer == operator` |
+| `reviewer_is_e2e_operator` | `reviewer ∈ ZOA_APPROVAL_E2E_OPERATOR_UIDS` |
+| `enforce_reviewer_directory` | `ENFORCE_REVIEWER_DIRECTORY ∧ !skip_directory` |
+| `enforce_reviewer_root_chain` | `ENFORCE_REVIEWER_ROOT_CHAIN ∧ !skip_root` |
+| `peer.enforce_title` | `ENFORCE_REVIEWER_TITLE ∧ !skip_title` and resolved `required_title` non-empty |
+| `peer.enforce_country` | country gate active when tier + catalog + `REQUIRED_COUNTRY` set |
+| `skip_directory`, `skip_title`, `skip_root`, `skip_country` | Set in Go: **e2e self** skips all four; otherwise each skip when **tier off** or **matching catalog `checks.*` is false** |
 
-Rules in **one** `.rego`: lookup **`directory[reviewer].title`** (and **`directory[operator].title`** for self IC bands); see [Title and manager rules](#title-and-manager-rules).
+**E2E self:** Go returns **allow** before Rego (all skips true). **No operator/requester** directory or title denies — policy evaluates **reviewer only** on peer approve.
 
 ### Why `ZOA_APPROVAL_E2E_OPERATOR_UIDS`?
 
@@ -783,21 +797,35 @@ Rules in **one** `.rego`: lookup **`directory[reviewer].title`** (and **`directo
 | **Who**    | Humans                    | Prow session uid **`seaplane-e2e`**       |
 | **Config** | per-env                   | **`config/defaults.yaml`** once, all envs |
 | **Go**     | `reviewer == operator` OK | same on int/stage/prod when humans cannot |
-| **Rego**   | normal directory/title    | **`skip_*`** — not in LDAP snapshot       |
+| **Rego**   | normal checks per flags   | **not reached** — Go fast path on self      |
 
 ### Title and manager rules
 
-**Catalog `required_title`** — IC bands only (comma-separated Rego keywords). Resolve **`title`** from **`directory.json`** by **uid** (never from the HTTP body).
+**`peer.required_title`** — IC keywords from **`ResolvePeerPolicy`** (catalog `title` + `title_level` + `ZOA_APPROVAL_TITLE_MIN_LEVEL_*`). Lookup **`directory[reviewer].title`** only (never HTTP body).
 
-| Review kind      | uid for directory lookup      | Rule                                                                                        |
-| ---------------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
-| **Self** (human) | **`operator`** (= `reviewer`) | `directory[operator].title` matches `required_title` — int/ephemeral often **`Associate`**. |
-| **Peer** (human) | **`reviewer`**                | **Pass** if `is_people_manager(title)` **or** `title_matches_bands(title, required_title)`. |
-| **E2E self**     | —                             | **`skip_title`** (and `skip_directory`).                                                    |
+**Allowed env band keywords** (one value, or comma-separated list — parsed in `pkg/approval/rego/policy.rego`):
 
-**`is_people_manager(title)`** (built into Rego, not duplicated in catalog): RH people-manager titles — e.g. contains **`Manager`** as a management role (**Associate Manager**, **Senior Manager**, **Director**, …), not “Principal Software Engineer” (IC). An **Associate Manager** session approving a peer **passes** title without listing every manager string in `required_title`.
+| Band | Meaning |
+| ---- | ------- |
+| `associate` | Substring match on reviewer title (`Associate …`). |
+| `standard` | Exact IC titles only: `Software Engineer`, `Site Reliability Engineer`, `Quality Engineer` (no “Senior”/“Principal” in string). |
+| `senior` | Rank ≥ Senior IC (excludes Senior Principal / Senior Distinguished phrasing). |
+| `principal` | Rank ≥ Principal IC (excludes Senior Principal). |
+| `senior_principal` | Rank ≥ Senior Principal IC (`senior-principal` normalized in Go). |
+| `distinguished` | Rank ≥ Distinguished Engineer. |
+| `senior_distinguished` | Rank ≥ Senior Distinguished (`senior-distinguished` normalized in Go). |
 
-**No second catalog field** for managers: manager eligibility is **Rego convention** + directory entry; **`required_title`** stays the **IC floor** for self-approve and optional extra band filter for **non-manager** peer approvers (e.g. prod elevated actions: `Principal` in catalog — still satisfied by IC **or** any people manager).
+Higher bands satisfy lower minima (e.g. `principal` accepts Principal or Senior Principal titles). Defaults in `pkg/config` if unset: both floors `principal`.
+
+| Review kind | Rule |
+| ----------- | ---- |
+| **Peer** (`reviewer ≠ operator`) | Deny `title_below_minimum` when `peer.enforce_title` and reviewer is not a **people manager** and title does not satisfy bands. |
+| **Self** (human, `ALLOW_SELF_APPROVAL`) | Title deny rules use `not input.self_review` — **no title floor on self** in Rego; root chain **may** still apply when tier enforces root. |
+| **E2E self** | Go **allow** before Rego — no directory/title/root/country checks. |
+
+**`is_people_manager(title)`** (Rego): management titles (e.g. **Director**, **Manager** patterns) — IC “Principal Software Engineer” is not a manager.
+
+Elevated BG / high-risk TA use **`title_level: strict`**; read/write profiles typically **`default`**. Conformance enforces this in `pkg/breakglass` / `pkg/actions`.
 
 IC ladder reference for authors (optional broader eph bands): Associate\* → SWE / SRE / QE\* → Senior\* → Principal IC\* → … (see `directory.json` / `Documents/ai/ldap.json`). **Destructive TAs** limited by **which actions exist / run e2e in which env**, not approval env vars.
 
@@ -808,7 +836,7 @@ Audit: directory provenance in logs; row stores **`reviewer`** / **`reviewed_at`
 | Actor              | Self-approve (Go)                  | Rego                                                    |
 | ------------------ | ---------------------------------- | ------------------------------------------------------- |
 | Human              | `ALLOW_SELF_APPROVAL` on ephemeral | full checks per flags                                   |
-| **`seaplane-e2e`** | always (`E2E_OPERATOR_UIDS`)       | `skip_directory`, `skip_title`, `skip_root` on own rows |
+| **`seaplane-e2e`** | always (`E2E_OPERATOR_UIDS`) on **self** only | Go fast path — skips directory, title, root_chain, country |
 
 Workflow e2e may run on **integration/stage/prod** to validate approve HTTP; humans still use **peer** approve there.
 
@@ -832,21 +860,19 @@ Suggested dependency order: **internal directory (4)** → parallel **pillar CLI
 
 ### 1 — CLI pillar alignment (`rosa-hyperfleet-zoa`) — **done on `main`**
 
-**Shipped (ROSAENG-78404 / merged):** Trusted Actions under **`zoa action …`**; **`zoa session …`** and **`zoa breakglass …`** as peer families; shared list/history contract; root **`zoa runs`** removed. Remaining epic: approve/reject pillars + dual-mode **`zoa action run <uuid>`** (dispatch). Short-lived compat wrappers may exist for API skew — not steady-state docs.
+**Shipped:** **`zoa action …`** pillar; **`zoa session …`** / **`zoa breakglass …`**; pillar **approve/reject** (Access + API); dual-mode **`zoa action run <uuid>`** dispatch (`execution_approval.go`, `action_run.go`). Root **`zoa runs`** removed (78404).
 
 ### 2 — Approval core (`rosa-hyperfleet-zoa`)
 
-**`pkg/approval`:** replace POC break-glass approval entirely; directory + Rego; single **`reviewer`** / **`reviewed_at`**. **Access** approve/reject for TA + break-glass. Pillar HTTP; **`--approval`** / **`--reviewer`** on action history + break-glass list. **`approval_hint`** per spec. Policy tier from **`ZOA_ENVIRONMENT`** on Lambda only. **Done when:** dual-mode run + e2e paths pass.
+**Shipped:** **`pkg/approval`** (S3 directory load, `ResolvePeerPolicy`, embedded Rego, `Engine` for pillar approve/reject). Peer catalog **`checks`**; tier from **`ZOA_ENVIRONMENT`** + **`ZOA_APPROVAL_ENFORCE_*`**. **Remaining:** broader TA peer coverage, peer-path e2e, optional metrics.
 
 ### 3 — Seaplane infrastructure (`rosa-seaplane`)
 
-Branch **`feat/approval-workflow`** (from **`upstream/main`**). Work in this order when practical:
+**Implemented on `feat/approval-workflow`:** `environment_short`, `zoa_approval_*` in config/render; `approval-directory.tf` on **zoa-lambda** + **zoa-access**; provision scripts read central SSM `root_approver_uids`; MC/RC pipeline JSON → `TF_VAR_*`.
 
-1. **Doc-only alignment** — [Seaplane ADR and module comments](#seaplane-adr-and-module-comments-rosa-seaplane) (small PR, no HCL behavior change).
-2. **Terraform / config** — central SSM read (`root_approver_uids`); `config/` → `render.py` → `ZOA_APPROVAL_*` on **Access** and **API** (including MC API). IAM `s3:GetObject` on central `directory.json`. **Worker:** no directory env.
-3. **Access gap (78406)** — `EXECUTION_TABLE` env + DynamoDB IAM for laptop **`zoa action approve`** on TA rows.
+**Still open on seaplane side:** merge branch; refresh [Seaplane ADR and module comments](#seaplane-adr-and-module-comments-rosa-seaplane) on `main` where Worker/dispatch wording is stale.
 
-**DynamoDB:** no new GSI for approval (see [DynamoDB and Terraform](#dynamodb-and-terraform-no-approval-specific-gsi)). **Done when:** plan shows Lambda env populated; ADR/comments match v1 approval; Access can read/update execution rows when required.
+**DynamoDB:** no new GSI for approval (see [DynamoDB and Terraform](#dynamodb-and-terraform-no-approval-specific-gsi)).
 
 #### Seaplane ADR and module comments (`rosa-seaplane`)
 
@@ -903,7 +929,7 @@ As [Observability](#observability-regional).
 | **Workflow applies** — catalog **`authorization.approval` ≠ `none`** (peer object present) | Create execution **`approval=pending`**, **`status=pending`**, `request_expires_at`; **no dispatch** | Same                                             | `approval=pending` | **201** + body with **`approval_required: true`**, `execution_id` / `request_id`, **`approval_hint`** |
 | **Fast path** — catalog **`authorization.approval: none`**                                 | Create + **dispatch in same flow as today** (sync/async)                                             | Create; **no** approve step; **`approval=none`** | `approval=none`    | **201/202** as today — **no** `approval_required`                                                     |
 
-**Rule:** `NeedsApprovalWorkflow(catalogAuthorization)` is **true iff** parsed `approval` is a **peer object**, not `none`. Tier env (`ZOA_APPROVAL_ALLOW_SELF_APPROVAL`, `ZOA_APPROVAL_ENFORCE_ROOT_APPROVERS`) is evaluated **only inside** approve HTTP when workflow already applies. **Most shipped TAs/profiles stay fast path** until catalog authors change `approval` from `none` to an object.
+**Rule:** `approval.NeedsWorkflow` is **true iff** parsed `approval` is a **peer object** with **`checks`**, not `none`. Tier env (`ZOA_APPROVAL_ALLOW_SELF_APPROVAL`, `ZOA_APPROVAL_ENFORCE_REVIEWER_*`, title min levels) is evaluated **only on approve/reject** when workflow already applies. Most TAs stay **`approval: none`**; shipped break-glass profiles require peer.
 
 ### 2 — `targetStatusKey` / worker GC (pending with two meanings)
 
@@ -921,7 +947,7 @@ Dynamo **`target-status-index`** uses `targetStatusKey = "<status>#<RFC3339 suff
 **Epic code changes (today’s gap):**
 
 1. **On approve (API/Access):** while **`status` stays `pending`**, set **`grant_expires_at` / `dispatch_expires_at`** and **`targetStatusKey = pending#<that timestamp>`** (do not leave `pending#<request_expires_at>` after approve).
-2. **Worker `breakglassExpireIfNeeded`:** for `status=pending`, choose cutoff by **`approval`** — `pending` → `RequestExpiresAt`; **`approved`** → `GrantExpiresAt` (TA: `DispatchExpiresAt` when added). **Do not** expire `pending+approved` using only `request_expires_at`.
+2. **Worker `expireApprovalBreakglassIfNeeded`:** for `status=pending`, choose cutoff by **`approval`** — `pending` → `RequestExpiresAt`; **`approved`** → `GrantExpiresAt` (TA: `DispatchExpiresAt` when added). **Do not** expire `pending+approved` using only `request_expires_at`.
 3. Worker still **queries** `QueryByTargetAndStatus(target, pending|active)` — no query on `approval` attribute.
 
 **Boundary reviewer, different target than grant:** **Allowed** — approve/reject only mutates **`approval`**, **`reviewer`**, **`reviewed_at`**, and post-approve expires; **no** `target_cluster` check on review. Does **not** require GSI change. Activate/dispatch still enforce **operator** target on API Lambda.
@@ -996,7 +1022,7 @@ The **first approval-workflow seed** (docs + partial break-glass / TA hooks) is 
 | POC (seed)                                          | v1 action                                                                |
 | --------------------------------------------------- | ------------------------------------------------------------------------ |
 | `decidedBy` / `decided_at` (JSON + Dynamo)          | **`reviewer`** / **`reviewed_at`**                                       |
-| `decisionNote` on row                               | **Delete** (empty approve/reject body)                                   |
+| `decisionNote` on row                               | **Removed** — v1 has no approve/reject body or stored note               |
 | Reject → lifecycle **`denied`**                     | **`status=rejected`** (drop `StatusDenied` / `denied` in filters and UX) |
 | Approve → **`status=active`** + `approval=approved` | **`approval=approved`**, **`status=pending`** until activate             |
 | Catalog `none` → auto-approve on create             | Fast path: row **`approval=none`**, no approve HTTP                      |
@@ -1048,8 +1074,8 @@ The **first approval-workflow seed** (docs + partial break-glass / TA hooks) is 
 
 | Item                                                          | Location (today)                                                               |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| **`dispatchApproved`** + reconciler tick                      | `pkg/scheduler/reconciler.go` (+ tests `reconciler_test.go`)                   |
-| Worker **`route=execute`** self-invoke for peer-approved rows | `docs/platform/worker-routes.md` (doc matches code — update when code deleted) |
+| **`dispatchApproved`** + reconciler tick                      | **Removed** (not in `reconciler.go`)                                           |
+| Worker **`route=execute`** self-invoke for peer-approved rows | **Removed** from code + [worker-routes.md](worker-routes.md) |
 
 #### Tests and metrics (update with epic)
 
@@ -1057,7 +1083,7 @@ The **first approval-workflow seed** (docs + partial break-glass / TA hooks) is 
 | ---------------------------------------- | ------------------------------------------------------------------- |
 | Auto-approve / synthetic approver tests  | `pkg/api/breakglass_workflow_test.go`, `breakglass_service_test.go` |
 | Access approve compound id               | `pkg/api/access_breakglass_test.go`, `access_test.go`               |
-| `dispatchApproved` behavior              | `pkg/scheduler/reconciler_test.go`                                  |
+| `dispatchApproved` behavior              | **Removed** — reconciler tests cover poll/timeout/expire only       |
 | Audit path normalization for `/approve/` | `internal/cli/audit_test.go`; `pkg/metrics/routes.go`               |
 
 #### Operator docs (rewrite — not incremental migration)
@@ -1103,8 +1129,8 @@ Same as §8 catalog rows: **no** `min_approvers`, **no** `require_decision_note`
 | Topic                                  | Resolution                                                                                                                                                                            |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Compound id**                        | **No data migration.** Compound **`deployment/<id>`** remains **laptop → Access** routing only (sessions today). **Extend** same pattern to **`zoa action approve                     | reject`**, **`zoa breakglass approve | reject`**, and fleet **history** with API filters (`--approval`). Not a store identity field. |
-| **CI approval e2e**                    | Global **`zoa_approval_e2e_operator_uids: seaplane-e2e`**; **`skip_title`** so `required_title: Associate` does not apply to CI.                                                      |
-| **Seaplane tier gates**                | Per-env **`allow_self_approval`** / **`enforce_root_approvers`**; e2e UIDs in root `defaults.yaml`.                                                                                   |
+| **CI approval e2e**                    | **`zoa_approval_e2e_operator_uids`** (`seaplane-e2e`); Go fast path on **self** skips all reviewer checks.                                                                              |
+| **Seaplane tier gates**                | **`config/`** → four **`zoa_approval_enforce_reviewer_*`** in pipeline JSON; same path for self, e2e UIDs, title min levels. See [workflow tier section](approval-workflow.md#policy-by-tier-interim-s3-directory). |
 | **Directory S3 access**                | **Resolved in internal** — bucket policy + Lambda **`ZOA_APPROVAL_DIRECTORY_*`** env; **`pkg/approval`** loads JSON at runtime (HTTP cannot override Lambda env).                     |
 | **Directory JSON schema (v1 minimum)** | **`uid`**, **`manager`** (immediate DN), **`title`** required; **`c`** optional (empty = no country check); **`memberOf`** reserved (v1 manager logic uses **`manager`** chain only). |
 
@@ -1124,12 +1150,12 @@ Same as §8 catalog rows: **no** `min_approvers`, **no** `require_decision_note`
 | 8   | TA second-step command            | **Resolved:** **`zoa action run <execution-uuid>`** (dispatch mode; spec in proposal) — not `--execution-id`                                          |
 | 9   | HTTP route shape                  | **Resolved:** pillar-nested `…/breakglass/requests/{id}/approve\|reject`, `…/trusted-actions/runs/{id}/approve\|reject\|dispatch`                     |
 | 10  | Compound id (`deployment/id`)     | **Resolved** — routing only; extend to pillar approve/reject; **no** migration                                                                        |
-| 11  | Approval CI across envs           | **Resolved** — **`ZOA_APPROVAL_E2E_OPERATOR_UIDS`** + `skip_title` / `skip_directory` in one Rego                                                     |
-| 14  | Per-env approval overrides        | **Resolved** — config inheritance → per-deploy Lambda booleans; see [Tier gates](#tier-gates-seaplane--lambda-env-for-this-deployment-only)           |
+| 11  | Approval CI across envs           | **Resolved** — **`ZOA_APPROVAL_E2E_OPERATOR_UIDS`**; Go fast path on e2e self (skips all reviewer checks)                                              |
+| 14  | Per-env approval overrides        | **Resolved** — `config/` + pipeline JSON → per-deploy Lambda env; see [Tier gates](#tier-gates-seaplane--lambda-env-for-this-deployment) |
 | 12  | Country in v1                     | Schema + evaluator ready; **no** catalog enforcement until compliance defines rules (e.g. US / CA)                                                    |
 | 17  | Multi-approver                    | **Out of scope v1** — single approve/reject only                                                                                                      |
 | 13  | `ZOA_ENVIRONMENT`                 | **`zoa_environment` in config** + Lambda env + SSM; e2e env like `ZOA_DEPLOYMENT_NAME`; ephemeral `ci` → `eph-ci` else `eph-dev`                      |
-| 18  | Root UID enforcement toggle       | **Resolved:** **`ZOA_APPROVAL_ENFORCE_ROOT_APPROVERS`** — `false` skips Rego use of **`ZOA_APPROVAL_ROOT_APPROVER_UIDS`**; list still loaded from SSM |
+| 18  | Root chain enforcement toggle     | **Resolved:** **`ZOA_APPROVAL_ENFORCE_REVIEWER_ROOT_CHAIN`** × catalog `checks.root_chain`; Rego `enforce_reviewer_root_chain`; root UIDs always from SSM when configured |
 | 19  | Approve/reject comment            | **None** — empty HTTP body                                                                                                                            |
 | 15  | Worker `dispatchApproved`         | Remove for peer TA; keep poll/GC/reaper                                                                                                               |
 | 16  | IC central operator login (74932) | Deferred; PR #100 + Jira comment 19738639; not a 60292 dependency                                                                                     |

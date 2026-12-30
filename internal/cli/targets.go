@@ -3,10 +3,9 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/spf13/cobra"
 	"io"
 	"os"
-
-	"github.com/spf13/cobra"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/output"
@@ -84,13 +83,14 @@ func printTargetsTable(w io.Writer, global *GlobalOptions, items []client.Target
 	wide := global.OutputFormat == output.FormatWide
 	tw := output.NewTable(w)
 	if wide {
-		fmt.Fprintln(tw, "TARGET\tDEPLOYMENT\tREGION\tTYPE\tSTATUS\tACCOUNT\tVPC\tSUBNETS\tSECURITY GROUP\tECS CLUSTER\tTASK DEFINITION\tFUNCTION URL")
+		fmt.Fprintln(tw, "ENVIRONMENT\tTARGET\tDEPLOYMENT\tREGION\tTYPE\tSTATUS\tACCOUNT\tVPC\tSUBNETS\tSECURITY GROUP\tECS CLUSTER\tTASK DEFINITION\tFUNCTION URL")
 	} else {
-		fmt.Fprintln(tw, "TARGET\tREGION\tTYPE\tSTATUS")
+		fmt.Fprintln(tw, "ENVIRONMENT\tTARGET\tREGION\tTYPE\tSTATUS")
 	}
 	for _, t := range items {
 		if wide {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+				output.Dash(t.Environment),
 				t.TargetID,
 				output.Dash(t.DeploymentName),
 				output.Dash(t.Region),
@@ -105,7 +105,8 @@ func printTargetsTable(w io.Writer, global *GlobalOptions, items []client.Target
 				output.Dash(t.FunctionUrl))
 			continue
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+			output.Dash(t.Environment),
 			t.TargetID, output.Dash(t.Region), t.TargetType, output.Dash(t.Status))
 	}
 	return tw.Flush()

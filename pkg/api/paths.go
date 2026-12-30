@@ -22,6 +22,13 @@ const (
 	PathBreakglassCatalog  = PathBreakglass + "/profiles"
 	PathBreakglassProfiles = PathBreakglassCatalog // same URL; prefer PathBreakglassCatalog in code
 	PathBreakglassRequests = PathBreakglass + "/requests"
+
+	PathBreakglassRequestApprove = PathBreakglassRequests + "/{id}/approve"
+	PathBreakglassRequestReject  = PathBreakglassRequests + "/{id}/reject"
+
+	PathTrustedActionsRunApprove  = PathActionRuns + "/{id}/approve"
+	PathTrustedActionsRunReject   = PathActionRuns + "/{id}/reject"
+	PathTrustedActionsRunDispatch = PathActionRuns + "/{id}/dispatch"
 )
 
 // Access / boundary routes (HANDLER_MODE=access). Same v0 prefix and error envelope as TA routes.
@@ -33,8 +40,6 @@ const (
 	PathSessionsTerminate  = V0Prefix + "/sessions/terminate/"
 	PathSessionsJoin       = V0Prefix + "/sessions/join/"
 	PathSessionsExecAttach = V0Prefix + "/sessions/exec-attached/"
-	PathApprove            = V0Prefix + "/approve/"
-	PathReject             = V0Prefix + "/reject/"
 )
 
 // Operational routes (both handler modes).

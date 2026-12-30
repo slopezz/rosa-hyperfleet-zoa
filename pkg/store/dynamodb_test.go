@@ -500,11 +500,11 @@ func TestDynamoDBExecutionStore_CountActiveByTarget_WhenItemsExist_ItShouldRetur
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if queryCount != 2 {
-		t.Errorf("expected 2 queries (dispatched + approved), got %d", queryCount)
+	if queryCount != 1 {
+		t.Errorf("expected 1 query (dispatched only), got %d", queryCount)
 	}
-	if count != 6 {
-		t.Errorf("expected count=6 (3+3), got %d", count)
+	if count != 3 {
+		t.Errorf("expected count=3, got %d", count)
 	}
 }
 

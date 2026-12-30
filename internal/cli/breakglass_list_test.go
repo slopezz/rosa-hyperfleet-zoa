@@ -118,22 +118,22 @@ func TestBreakglassLifecycleStatus_WhenPending_ItShouldEchoStatus(t *testing.T) 
 }
 
 func TestBreakglassWorkflowApproval_WhenApproved_ItShouldNotFoldActor(t *testing.T) {
-	req := &client.BreakglassRequest{Status: "active", Approval: "approved", DecidedBy: "bob"}
+	req := &client.BreakglassRequest{Status: "active", Approval: "approved", Reviewer: "bob"}
 	if got := breakglassWorkflowApproval(req); got != "approved" {
 		t.Fatalf("got %q", got)
 	}
-	if got := breakglassDecidedBy(req); got != "bob" {
+	if got := breakglassReviewer(req); got != "bob" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestBreakglassDecidedAt_WhenRejected_ItShouldPreferUnifiedField(t *testing.T) {
 	req := &client.BreakglassRequest{
-		Status:    "denied",
-		Approval:  "rejected",
-		DecidedAt: "2026-11-13T12:00:00Z",
+		Status:     "denied",
+		Approval:   "rejected",
+		ReviewedAt: "2026-11-13T12:00:00Z",
 	}
-	if got := breakglassDecidedAt(req); got != "2026-11-13T12:00:00Z" {
+	if got := breakglassReviewedAt(req); got != "2026-11-13T12:00:00Z" {
 		t.Fatalf("got %q", got)
 	}
 }

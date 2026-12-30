@@ -3,11 +3,14 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/actioncatalog"
+	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/catalogauth"
+	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/output"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/catalog"
 )
@@ -73,10 +76,7 @@ func listActionCatalogOnline(ctx context.Context, global *GlobalOptions, scopeFi
 	}
 
 	tw := output.NewTable(os.Stdout)
-	fmt.Fprintf(tw, "NAME\tSCOPE\tTYPE\tMODE\tDESCRIPTION\n")
-	for _, a := range list.Items {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.Name, a.Scope, a.Type, output.Dash(a.ExecutionMode), a.Description)
-	}
+	writeTACatalogTable(tw, list.Items)
 	return tw.Flush()
 }
 
@@ -116,9 +116,19 @@ func listActionCatalogOffline(global *GlobalOptions, catalogOpts *catalogOptions
 	}
 
 	tw := output.NewTable(os.Stdout)
-	fmt.Fprintf(tw, "NAME\tSCOPE\tTYPE\tMODE\tDESCRIPTION\n")
-	for _, a := range items {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.Name, a.Scope, a.Type, output.Dash(a.ExecutionMode), a.Description)
-	}
+	writeTACatalogTable(tw, items)
 	return tw.Flush()
+}
+
+func writeTACatalogTable(tw io.Writer, items []client.Action) {
+	fmt.Fprintf(tw, "NAME\tSCOPE\tTYPE\tMODE\tAPPROVAL\tREQUEST_TTL\tDISPATCH_TTL\tDESCRIPTION\n")
+	for i := range items {
+		a := &items[i]
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			a.Name, a.Scope, a.Type, output.Dash(a.ExecutionMode),
+			output.Dash(catalogauth.TAApprovalColumn(a)),
+			output.Dash(catalogauth.TARequestColumn(a)),
+			output.Dash(catalogauth.TADispatchColumn(a)),
+			a.Description)
+	}
 }

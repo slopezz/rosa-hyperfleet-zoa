@@ -73,21 +73,21 @@ Served by the Access Lambda (`HANDLER_MODE=access`) in the RC account (no VPC at
 | `POST` | `/api/v0/sessions/join/{id}`          | Join a session (provisions boundary task if needed, returns ECS Exec credentials)          |
 | `POST` | `/api/v0/sessions/exec-attached/{id}` | Record ECS Exec session attachment (called by CLI after `session-manager-plugin` connects) |
 
-### Peer approve / reject (break-glass)
+### Fleet history + peer approve / reject (break-glass + TA on Access)
 
-The same **`POST /api/v0/approve/{id}`** and **`reject/{id}`** routes exist on **Access** (laptop) and **API** (boundary). Peer workflow decides whether a **pending** break-glass row may move to lifecycle **`active`** before **`activate`**. This is separate from create-time auto-approve when the profile catalog has `authorization.approval: none` ([approval-workflow.md](../platform/approval-workflow.md)).
+Same query vocabulary as the **API** Lambda (`mine`, `approval`, `operator`, `since`, …). **`history`** omits `mine=true` (fleet-wide, audited). **`list`** sends `mine=true` (operator-scoped, not audited) — useful on the laptop while waiting for peer approval without a boundary session.
 
-| Plane  | Typical caller     | `{id}` in path                                                         |
-| ------ | ------------------ | ---------------------------------------------------------------------- |
-| Access | SRE laptop (SigV4) | `{deployment}/{request-id}` — deployment picks the regional Access URL |
-| API    | Boundary task      | `{request-id}` only — `ZOA_API_URL` already scopes the target VPC      |
+| Method | Path                                  | Description                                                                                      |
+| ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET`  | `/api/v0/trusted-actions/runs`      | List TA executions (requires `EXECUTION_TABLE` on Access)                                        |
+| `GET`  | `/api/v0/breakglass/requests`         | List break-glass requests                                                                        |
+| `POST` | `/api/v0/breakglass/requests/{id}/approve`   | Approve pending break-glass (compound `{deployment}/{request-id}`)                      |
+| `POST` | `/api/v0/breakglass/requests/{id}/reject`    | Reject pending break-glass                                                                |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/approve`  | Approve pending TA (compound `{deployment}/{execution-id}`)                               |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/reject`   | Reject pending TA                                                                         |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/dispatch` | Dispatch approved execution (operator; boundary API today)                              |
 
-CLI today: laptop `zoa approve` / `zoa reject` → Access. Boundary **`zoa breakglass approve|reject`** (API) is planned; HTTP on the API Lambda is already wired. TA execution approve/reject returns **501** on both planes until the workflow epic. Handlers **probe break-glass, then executions** by UUID — provisional; see [approval workflow — UUID disambiguation](../platform/approval-workflow.md#approve--reject-same-uuid-how-does-the-system-know).
-
-| Method | Path                   | Description                                                                |
-| ------ | ---------------------- | -------------------------------------------------------------------------- |
-| `POST` | `/api/v0/approve/{id}` | Approve pending break-glass request (see path rules above)                 |
-| `POST` | `/api/v0/reject/{id}`  | Reject pending break-glass request (JSON body optional `comment` / `note`) |
+See [approval-workflow.md](../platform/approval-workflow.md).
 
 ---
 
@@ -308,18 +308,21 @@ Served by the API Lambda (`HANDLER_MODE=api`) in each target VPC.
 
 ### Break-glass
 
-Served on the **API Lambda** in each target VPC (`BREAKGLASS_TABLE` required). Identity and task binding match TA dispatch ([identity bridge](../platform/identity-bridge.md)). Shipped profiles use **`authorization.approval: none`** → create auto-approves in the same HTTP request ([approval-workflow.md](../platform/approval-workflow.md)).
+Served on the **API Lambda** in each target VPC (`BREAKGLASS_TABLE` required). Identity and task binding match TA dispatch ([identity bridge](../platform/identity-bridge.md)). Shipped profiles require **peer approval** at create — row starts **`approval=pending`**, **`status=pending`** ([approval-workflow.md](../platform/approval-workflow.md)).
 
-| Method | Path                                        | Description                                                                     |
-| ------ | ------------------------------------------- | ------------------------------------------------------------------------------- |
-| `GET`  | `/api/v0/breakglass/profiles`               | List profiles (`?scope=kube\|aws`, `?type=read\|write\|elevated`) — not audited |
-| `GET`  | `/api/v0/breakglass/profiles/{profile}`     | Describe one profile — not audited                                              |
-| `POST` | `/api/v0/breakglass/{profile}/requests`     | Create request (JSON `reason` only; profile in path)                          |
-| `GET`  | `/api/v0/breakglass/requests`               | List requests — see query params below                                          |
-| `GET`  | `/api/v0/breakglass/requests/{id}`          | Get one request                                                                 |
-| `POST` | `/api/v0/breakglass/requests/{id}/activate` | Provision kube/AWS creds for **this Lambda's target only**                      |
-| `POST` | `/api/v0/approve/{id}`                      | Peer approve pending request (`{request-id}`; same handler as Access plane)     |
-| `POST` | `/api/v0/reject/{id}`                       | Peer reject pending request                                                     |
+| Method | Path                                         | Description                                                                     |
+| ------ | -------------------------------------------- | ------------------------------------------------------------------------------- |
+| `GET`  | `/api/v0/breakglass/profiles`                | List profiles (`?scope=kube\|aws`, `?type=read\|write\|elevated`) — not audited |
+| `GET`  | `/api/v0/breakglass/profiles/{profile}`      | Describe one profile — not audited                                              |
+| `POST` | `/api/v0/breakglass/{profile}/requests`      | Create request (JSON `reason` only; profile in path)                            |
+| `GET`  | `/api/v0/breakglass/requests`                | List requests — see query params below                                          |
+| `GET`  | `/api/v0/breakglass/requests/{id}`           | Get one request                                                                 |
+| `POST` | `/api/v0/breakglass/requests/{id}/activate`  | Provision kube/AWS creds for **this Lambda's target only**                      |
+| `POST` | `/api/v0/breakglass/requests/{id}/approve`   | Peer approve (`approval=approved`, `status` stays `pending` until activate)     |
+| `POST` | `/api/v0/breakglass/requests/{id}/reject`    | Peer reject (`status=rejected`)                                                 |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/approve`  | Peer approve TA execution                                                       |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/reject`   | Peer reject TA execution                                                        |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/dispatch` | Operator dispatch after approve (or use `POST …/trusted-actions/{uuid}/run`)    |
 
 **List semantics:** `GET …/requests?mine=true` returns only the authenticated operator's rows (CLI `zoa breakglass list`; **not** audited). Without `mine=true`, cross-operator history (`breakglass_history`; audited). Optional `?target=` filters `target_cluster`. **Default (no `target`)** returns **all targets** in the deployment table (RC + MCs) — filter on the CLI with `-t` when your boundary session is on one MC.
 
@@ -345,32 +348,36 @@ The `action` field is a **stable event type** for filtering (`zoa audit --action
 
 The audit row **`path`** field is usually the HTTP URL the handler served. **Trusted Actions** dispatch stores that URL (action name in the path, as in the response example below). **Access** sessions and **break-glass** use stable audit paths (`sessionAuditPath`, `breakglassAuditPath` in `pkg/api/audit_path.go`): operation or catalog key in the path, without embedding session or request UUIDs in `path`. Break-glass **activate** is called as `POST …/breakglass/requests/{id}/activate`; the stored audit path is `POST …/breakglass/{profile}/activate`. **HTTP metrics** (`HttpRequestCount`) use `metrics.NormalizeRoute` — the same placeholder pattern (`{action}`, `{profile}`, `{id}`) for low-cardinality `RouteTemplate` dims; see [observability — route templates](../platform/observability.md).
 
-| Audited? | Plane  | HTTP                                             | CLI                                        | `action` value                                |
-| -------- | ------ | ------------------------------------------------ | ------------------------------------------ | --------------------------------------------- |
-| Yes      | Access | `POST …/sessions/start`                          | `zoa session start`                        | `session_start`                               |
-| Yes      | Access | `POST …/sessions/join/{id}`                      | `zoa session join`                         | `session_join`                                |
-| Yes      | Access | `POST …/sessions/terminate/{id}`                 | `zoa session terminate`                    | `session_terminate`                           |
-| Yes      | Access | `POST …/sessions/exec-attached/{id}`             | (CLI after Exec attach)                    | `session_exec_attached`                       |
-| Yes      | Access | `GET …/sessions` (no `mine=true`)                | `zoa session history`                      | `session_history`                             |
-| No       | Access | `GET …/sessions?mine=true`                       | `zoa session list`                         | — (self-service; avoid noise)                 |
-| No       | Access | `GET …/sessions/{id}`                            | `zoa session get`                          | — (self-service)                              |
-| No       | Access | `GET …/targets`                                  | `zoa targets`                              | — (read-only catalog)                         |
-| No       | Access | `GET /health`, `GET /version`                    | —                                          | —                                             |
-| Yes      | API    | `POST …/trusted-actions/{ta}/run`                | `zoa action run`                           | **TA registry name** (e.g. `get_db_resource`) |
-| Yes      | API    | `GET …/trusted-actions/runs` (no `mine=true`)    | `zoa action history`                       | `runs_list`                                   |
-| No       | API    | `GET …/trusted-actions/runs?mine=true`           | `zoa action list`                          | — (self-service)                              |
-| Yes      | API    | `GET …/trusted-actions/runs/{id}`                | `zoa action get`                           | `run_get`                                     |
-| Yes      | API    | `GET …/runs/{id}/output`                         | `zoa action output`, `zoa action download` | `run_output`                                  |
-| Yes      | API    | `GET …/runs/{id}/logs`                           | `zoa action logs`                          | `run_logs`                                    |
-| Yes      | API    | `GET /api/v0/audit`                              | `zoa audit`                                | `audit_query`                                 |
-| No       | API    | `GET …/trusted-actions`                          | `zoa action catalog`                       | — (read-only catalog)                         |
-| No       | API    | `GET …/trusted-actions/{action}`                 | `zoa action describe`                      | — (read-only catalog)                         |
-| No       | API    | `GET /health`, `GET /version`                    | —                                          | —                                             |
-| Yes      | API    | `POST …/breakglass/{profile}/requests`           | `zoa breakglass request <profile>`         | `breakglass_request`                          |
-| Yes      | API    | `POST …/breakglass/requests/{id}/activate`       | `zoa breakglass activate <id>`             | `breakglass_activate`                         |
-| Yes      | API    | `GET …/breakglass/requests` (no `mine=true`)     | `zoa breakglass history`                   | `breakglass_history`                          |
-| No       | API    | `GET …/breakglass/requests?mine=true`            | `zoa breakglass list`                      | — (self-service)                              |
-| No       | API    | `GET …/breakglass/profiles`, `…/profiles/{profile}` | `zoa breakglass catalog`, `describe`  | — (read-only catalog)                         |
+| Audited? | Plane  | HTTP                                                | CLI                                        | `action` value                                |
+| -------- | ------ | --------------------------------------------------- | ------------------------------------------ | --------------------------------------------- |
+| Yes      | Access | `POST …/sessions/start`                             | `zoa session start`                        | `session_start`                               |
+| Yes      | Access | `POST …/sessions/join/{id}`                         | `zoa session join`                         | `session_join`                                |
+| Yes      | Access | `POST …/sessions/terminate/{id}`                    | `zoa session terminate`                    | `session_terminate`                           |
+| Yes      | Access | `POST …/sessions/exec-attached/{id}`                | (CLI after Exec attach)                    | `session_exec_attached`                       |
+| Yes      | Access | `GET …/sessions` (no `mine=true`)                   | `zoa session history`                      | `session_history`                             |
+| No       | Access | `GET …/sessions?mine=true`                          | `zoa session list`                         | — (self-service; avoid noise)                 |
+| No       | Access | `GET …/sessions/{id}`                               | `zoa session get`                          | — (self-service)                              |
+| No       | Access | `GET …/targets`                                     | `zoa targets`                              | — (read-only catalog)                         |
+| Yes      | Access | `GET …/trusted-actions/runs` (no `mine=true`)       | `zoa action history`                       | `runs_list`                                   |
+| No       | Access | `GET …/trusted-actions/runs?mine=true`              | `zoa action list`                          | — (self-service)                              |
+| Yes      | Access | `GET …/breakglass/requests` (no `mine=true`)        | `zoa breakglass history`                   | `breakglass_history`                          |
+| No       | Access | `GET …/breakglass/requests?mine=true`               | `zoa breakglass list`                      | — (self-service)                              |
+| No       | Access | `GET /health`, `GET /version`                       | —                                          | —                                             |
+| Yes      | API    | `POST …/trusted-actions/{ta}/run`                   | `zoa action run`                           | **TA registry name** (e.g. `get_db_resource`) |
+| Yes      | API    | `GET …/trusted-actions/runs` (no `mine=true`)       | `zoa action history` (boundary)            | `runs_list`                                   |
+| No       | API    | `GET …/trusted-actions/runs?mine=true`              | `zoa action list`                          | — (self-service)                              |
+| Yes      | API    | `GET …/trusted-actions/runs/{id}`                   | `zoa action get`                           | `run_get`                                     |
+| Yes      | API    | `GET …/runs/{id}/output`                            | `zoa action output`, `zoa action download` | `run_output`                                  |
+| Yes      | API    | `GET …/runs/{id}/logs`                              | `zoa action logs`                          | `run_logs`                                    |
+| Yes      | API    | `GET /api/v0/audit`                                 | `zoa audit`                                | `audit_query`                                 |
+| No       | API    | `GET …/trusted-actions`                             | `zoa action catalog`                       | — (read-only catalog)                         |
+| No       | API    | `GET …/trusted-actions/{action}`                    | `zoa action describe`                      | — (read-only catalog)                         |
+| No       | API    | `GET /health`, `GET /version`                       | —                                          | —                                             |
+| Yes      | API    | `POST …/breakglass/{profile}/requests`              | `zoa breakglass request <profile>`         | `breakglass_request`                          |
+| Yes      | API    | `POST …/breakglass/requests/{id}/activate`          | `zoa breakglass activate <id>`             | `breakglass_activate`                         |
+| Yes      | API    | `GET …/breakglass/requests` (no `mine=true`)        | `zoa breakglass history`                   | `breakglass_history`                          |
+| No       | API    | `GET …/breakglass/requests?mine=true`               | `zoa breakglass list`                      | — (self-service)                              |
+| No       | API    | `GET …/breakglass/profiles`, `…/profiles/{profile}` | `zoa breakglass catalog`, `describe`       | — (read-only catalog)                         |
 
 **Families:** `session_*` = Access session plane; TA name = Trusted Action dispatch; `runs_*` / `run_*` = execution reads; `breakglass_*` = break-glass lifecycle; `audit_query` = querying the audit index itself.
 
@@ -620,9 +627,9 @@ Create a break-glass request from the boundary (profile in path, like TA `POST �
 
 ### Response (201)
 
-Returns the request row (snake_case JSON). When the profile catalog has `approval: none`, the same request transitions to `status=active` and `approval=approved` before the response is sent.
+Returns the request row (snake_case JSON) with **`status=pending`**, **`approval=pending`**, and **`request_expires_at`** for shipped peer profiles.
 
-Key fields: `request_id`, `profile`, `target_cluster`, `target_type`, `status`, `approval`, `request_expires_at`, `grant_expires_at` (after approve), `req_session_id`, `req_task_id`, `req_signer_arn`, `activate_events` (empty until activate).
+Key fields: `request_id`, `profile`, `target_cluster`, `target_type`, `status`, `approval`, `request_expires_at`, `grant_expires_at` (set after peer approve), `req_session_id`, `req_task_id`, `req_signer_arn`, `activate_events` (empty until activate).
 
 ---
 
@@ -632,25 +639,24 @@ List break-glass requests.
 
 ### Query Parameters
 
-| Param           | Type   | Description                                                      |
-| --------------- | ------ | ---------------------------------------------------------------- |
-| `mine`          | bool   | `true` — caller's requests only (required for self-service list) |
-| `target`        | string | Filter `target_cluster`                                          |
-| `profile`       | string | Filter profile name                                              |
+| Param           | Type   | Description                                                            |
+| --------------- | ------ | ---------------------------------------------------------------------- |
+| `mine`          | bool   | `true` — caller's requests only (required for self-service list)       |
+| `target`        | string | Filter `target_cluster`                                                |
+| `profile`       | string | Filter profile name                                                    |
 | `status`        | string | Lifecycle: `pending`, `active`, `expired`, `denied` (omit = no filter) |
 | `approval`      | string | Workflow: `pending`, `approved`, `rejected` (omit = no filter)         |
-| `operator`      | string | Filter operator (history only; forbidden with `mine=true`)       |
-| `decided_by`    | string | Peer approver                                                    |
-| `since`         | string | `created_at` lower bound (RFC3339 or relative)                   |
-| `decided_since` | string | `decided_at` lower bound                                         |
-| `until`         | string | `created_at` upper bound                                         |
-| `limit`         | int    | Max rows (default 50, cap 200)                                   |
+| `operator`      | string | Filter operator (history only; forbidden with `mine=true`)             |
+| `reviewer`      | string | Peer approver                                                          |
+| `since`         | string | `created_at` lower bound (RFC3339 or relative)                         |
+| `until`         | string | `created_at` upper bound                                               |
+| `limit`         | int    | Max rows (default 50, cap 200)                                         |
 
 ---
 
 ## POST /api/v0/breakglass/requests/{id}/activate
 
-Provision scoped **kube** and/or **aws** credentials for interactive use (`zoa breakglass activate <id>`). Caller must be the **same operator** who created the request. Grant must be `status=active`, `approval=approved`, and `now < grant_expires_at`. Grant `target_cluster` must equal this Lambda's `TARGET_CLUSTER`.
+Provision scoped **kube** and/or **aws** credentials for interactive use (`zoa breakglass activate <id>`). Caller must be the **same operator** who created the request. Requires **`approval=approved`**, lifecycle **`status=pending` or `status=active`**, and `now < grant_expires_at` (first activate transitions **pending → active**). Grant `target_cluster` must equal this Lambda's `TARGET_CLUSTER`.
 
 ### Response (200)
 
@@ -676,14 +682,16 @@ All errors use the shared envelope: `{ "error": { "code": "<reason>", "message":
 | `unauthorized`                      | 401  | Could not resolve operator identity                                                                                                   |
 | `not_found`                         | 404  | Unknown profile or request id                                                                                                         |
 | `grant_already_active`              | 409  | Same operator already has an activatable grant for this profile+target — response includes existing `request_id` and `next_step` hint |
-| `internal_error`                    | 500  | Store or auto-approve failure                                                                                                         |
+| `internal_error`                    | 500  | Store failure                                                                                                                         |
 
 ### Activate (API Lambda)
 
 | Code                | HTTP | When                                                                               |
 | ------------------- | ---- | ---------------------------------------------------------------------------------- |
 | `not_found`         | 404  | Unknown request id                                                                 |
-| `grant_not_active`  | 409  | Lifecycle not `active` (pending, expired, denied)                                  |
+| `grant_not_active`  | 410  | `status=rejected` or `expired` (no longer activatable)                             |
+| `approval_pending`  | 409  | `approval=pending` — peer approve first                                          |
+| `invalid_status`    | 409  | Lifecycle not `pending` or `active`                                                |
 | `not_approved`      | 409  | `approval` ≠ `approved`                                                            |
 | `grant_too_short`   | 409  | Remaining grant time below minimum for kube (10m) or aws (15m) credential issuance |
 | `operator_mismatch` | 403  | Authenticated operator ≠ request owner                                             |
@@ -693,16 +701,17 @@ All errors use the shared envelope: `{ "error": { "code": "<reason>", "message":
 
 ### Approve / reject (Access or API Lambda)
 
-| Code                  | HTTP | When                                                          |
-| --------------------- | ---- | ------------------------------------------------------------- |
-| `invalid_request`     | 400  | Missing id                                                    |
-| `deployment_mismatch` | 400  | Compound id deployment ≠ Access deployment                    |
-| `not_found`           | 404  | No break-glass row (and no TA row for legacy `/approve/{id}`) |
-| `invalid_status`      | 409  | Not `pending`                                                 |
-| `request_expired`     | 410  | Past `request_expires_at` while still pending                 |
-| `self_approval`       | 403  | Requester cannot approve own request (peer workflow)          |
-| `note_required`       | 400  | Profile policy requires decision note                         |
-| `unauthorized`        | 401  | Could not resolve approver identity                           |
-| `not_implemented`     | 501  | TA execution approve/reject (not break-glass)                 |
+| Code                  | HTTP | When                                                 |
+| --------------------- | ---- | ---------------------------------------------------- |
+| `invalid_request`     | 400  | Missing id                                           |
+| `deployment_mismatch` | 400  | Compound id deployment ≠ Access deployment           |
+| `not_found`           | 404  | No break-glass or TA row for the pillar route        |
+| `invalid_status`      | 409  | Not `pending`                                        |
+| `request_expired`     | 410  | Past `request_expires_at` while still pending        |
+| `self_approval_not_allowed` | 403  | Requester cannot approve own row (tier / policy)     |
+| `policy_denied`       | 403  | Rego denied reviewer (directory, title, root chain, …) |
+| `unauthorized`        | 401  | Could not resolve approver identity                  |
+
+Approve/reject bodies are **empty** (no comment / `decision_note`). TA uses the same pillar routes as break-glass with execution ids (`…/trusted-actions/runs/{id}/approve|reject`).
 
 See also [approval-workflow.md](../platform/approval-workflow.md) for lifecycle vs approval columns and worker reconcile.

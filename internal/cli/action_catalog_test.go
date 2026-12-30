@@ -104,7 +104,9 @@ func TestDescribeAction_WhenActionHasCooldown_ItShouldReturnNilError(t *testing.
 				TimeoutSeconds:       30,
 				DryRunAction:         "get_pod",
 				Authorization: client.ActionAuthorization{
-					Approval: "peer",
+					Approval:      []byte(`{"checks":{"title":"default","root_chain":true,"country":false}}`),
+					RequestHours:  24,
+					DispatchHours: 4,
 				},
 			}, nil
 		},

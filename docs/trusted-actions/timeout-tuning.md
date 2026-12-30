@@ -95,13 +95,9 @@ EventBridge trigger → RECONCILER_DEADLINE_SECONDS context → Run phase → Em
 
 Each scheduled route (reconciler, GC, **reaper**) shares this deadline. Phases that batch work check `ctx.Err()` between items; remaining work is deferred to the next EventBridge tick. Reaper behavior (deadline, stale creating, idle) is documented in [session reaper](../boundary/session-reaper.md).
 
-### Worker Lambda (self-invoked TA execution)
+### API Lambda (peer TA dispatch by UUID)
 
-```
-Self-invoke → EXECUTION_DEADLINE_SECONDS context → Load execution → Execute TA → Update DynamoDB → Return
-```
-
-Per-TA timeout is enforced by the executor. If the code deadline fires before TA completes, the execution is marked `failed`.
+After peer approve, the **operator** runs `zoa action run <execution-uuid>` on the boundary (same API Lambda as create). Sync TAs use the **API** request context and `EXECUTION_DEADLINE_SECONDS` (same ceiling as `approval: none` sync runs). Async TAs: API calls `DispatchAsync` → Job; Worker **polls** Job status only ([worker routes](../platform/worker-routes.md)).
 
 ## Access Lambda and boundary sessions
 

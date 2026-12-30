@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"os"
 	"strings"
 
@@ -49,7 +50,9 @@ func (a *getDBResource) Metadata() ActionMetadata {
 		Type:          TypeRead,
 		ExecutionMode: ExecutionModeSync,
 		Description:   "Get or list Seaplane control-plane resources directly from the seaplane-db (Aurora PostgreSQL) by GVK, namespace, and name.",
-		Authorization: AuthorizationConfig{Approval: "none"},
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		// RC only: seaplane-db lives in the regional cluster VPC.
 		TargetTypes:    []string{TargetTypeRC},
 		TimeoutSeconds: 30,

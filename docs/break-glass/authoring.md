@@ -54,6 +54,8 @@ Use underscores in the filename and in the profile **`name`** (`kube_read`, `aws
 package breakglass
 
 import (
+	"encoding/json"
+
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
 )
 
@@ -70,11 +72,17 @@ func init() {
 			Restrictions: []string{
 				"…",
 			},
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Authorization: approval.PeerBGAuth{
+				Checks: approval.Checks{
+					Directory:  true,
+					Title:      true,
+					TitleLevel: approval.TitleLevelDefault,
+					RootChain:  true,
+					Country:    false,
+				},
+				RequestHours: 24,
+				GrantHours:   4,
+			}.Catalog(),
 			TargetTypes: []string{actions.TargetTypeRC, actions.TargetTypeMC},
 		},
 		RBAC: kubeReadRBAC,
@@ -90,7 +98,7 @@ AWS profiles have no `RBAC` func; the executor maps profile **`name`** to `BREAK
 
 ### 3. Approval metadata
 
-Same `authorization.approval` field as Trusted Actions (shipped profiles use `none` today). See [approval workflow](../platform/approval-workflow.md).
+Peer profiles: **`approval.PeerBGAuth{ Checks, RequestHours, GrantHours }.Catalog()`** — one struct field per line. Trusted actions: **`approval.PeerTAAuth{ Checks, RequestHours, DispatchHours }.Catalog()`**. No peer: **`approval.CatalogAuthorization{ Approval: approval.WireNone }`**. Tier env `ZOA_APPROVAL_ENFORCE_*` gates whether those checks run at approve time; see [approval-workflow.md](../platform/approval-workflow.md#policy-by-tier-interim-s3-directory). Shipped profiles require peer approval.
 
 ### 4. Conformance
 

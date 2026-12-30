@@ -50,7 +50,7 @@ Deployments are **thin pointers** in the Central account so the laptop can find 
 
 | Path                                     | Account | Written by                      | Read by                    | Purpose                            |
 | ---------------------------------------- | ------- | ------------------------------- | -------------------------- | ---------------------------------- |
-| `/zoa/deployments/<deployment_name>`     | Central | RC Terraform (central provider) | Laptop (`zoa deployments`) | Access Function URL + invoker role |
+| `/zoa/deployments/<deployment_name>`     | Central | RC Terraform (central provider) | Laptop (`zoa deployments`) | Access Function URL + invoker role + `environment` |
 | `/zoa/targets/<deployment>/<cluster_id>` | **RC**  | `zoa-lambda` per target         | Access Lambda              | Boundary + API wiring for that VPC |
 
 ```mermaid

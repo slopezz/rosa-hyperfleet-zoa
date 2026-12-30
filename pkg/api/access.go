@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/version"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/boundaryexec"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/config"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/execcreds"
@@ -67,10 +68,12 @@ type AccessHandler struct {
 	sessionStore    store.SessionStore
 	targetStore     store.TargetStore
 	breakglassStore store.BreakglassStore
+	executionStore  store.ExecutionStore
 	auditStore      store.AuditStore
 	ecsClient       ECSAPI
 	ecsFactory      ECSClientFactory
 	execVendor      ExecCredentialVendor
+	approvalEngine  *approval.Engine
 	logger          *slog.Logger
 	mux             *http.ServeMux
 }
@@ -81,10 +84,12 @@ type AccessDeps struct {
 	SessionStore    store.SessionStore
 	TargetStore     store.TargetStore
 	BreakglassStore store.BreakglassStore
+	ExecutionStore  store.ExecutionStore
 	AuditStore      store.AuditStore
 	ECSClient       ECSAPI
 	ECSFactory      ECSClientFactory
 	ExecVendor      ExecCredentialVendor
+	ApprovalS3      S3Getter
 	Logger          *slog.Logger
 }
 
@@ -95,10 +100,12 @@ func NewAccessHandler(deps AccessDeps) *AccessHandler {
 		sessionStore:    deps.SessionStore,
 		targetStore:     deps.TargetStore,
 		breakglassStore: deps.BreakglassStore,
+		executionStore:  deps.ExecutionStore,
 		auditStore:      deps.AuditStore,
 		ecsClient:       deps.ECSClient,
 		ecsFactory:      deps.ECSFactory,
 		execVendor:      deps.ExecVendor,
+		approvalEngine:  newApprovalEngine(deps.Cfg, deps.ApprovalS3),
 		logger:          deps.Logger,
 		mux:             http.NewServeMux(),
 	}
@@ -131,8 +138,13 @@ func (h *AccessHandler) registerRoutes() {
 
 	h.mux.HandleFunc("GET "+PathTargets, h.handleTargetList)
 
-	h.mux.HandleFunc("POST "+PathApprove+"{id}", h.handleApprove)
-	h.mux.HandleFunc("POST "+PathReject+"{id}", h.handleReject)
+	h.mux.HandleFunc("GET "+PathActionRuns, h.handleAccessExecutionList)
+	h.mux.HandleFunc("GET "+PathBreakglassRequests, h.handleAccessBreakglassList)
+
+	h.mux.HandleFunc("POST "+PathBreakglassRequestApprove, h.handleAccessBreakglassApprove)
+	h.mux.HandleFunc("POST "+PathBreakglassRequestReject, h.handleAccessBreakglassReject)
+	h.mux.HandleFunc("POST "+PathTrustedActionsRunApprove, h.handleAccessExecutionApprove)
+	h.mux.HandleFunc("POST "+PathTrustedActionsRunReject, h.handleAccessExecutionReject)
 }
 
 func (h *AccessHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

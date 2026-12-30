@@ -7,6 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 )
 
 // getTestEnvInt reads an env var as int with a fallback default.
@@ -36,7 +40,6 @@ func TestAllRegisteredActions_Conformance(t *testing.T) {
 	validScopes := map[string]bool{ScopeKube: true, ScopeAWS: true}
 	validTypes := map[string]bool{TypeRead: true, TypeWrite: true}
 	validModes := map[string]bool{ExecutionModeSync: true, ExecutionModeAsync: true}
-	validApprovals := map[string]bool{"none": true, "auto": true, "manual": true}
 
 	for _, action := range actions {
 		meta := action.Metadata()
@@ -70,8 +73,21 @@ func TestAllRegisteredActions_Conformance(t *testing.T) {
 					t.Errorf("Examples[%d] must start with 'zoa action run ': %q", i, ex)
 				}
 			}
-			if !validApprovals[meta.Authorization.Approval] {
-				t.Errorf("Authorization.Approval must be 'none', 'auto', or 'manual', got %q", meta.Authorization.Approval)
+			ca, err := approval.ParseCatalogApproval(meta.Authorization.Approval)
+			if err != nil {
+				t.Errorf("Authorization.Approval: %v", err)
+			}
+			if meta.Authorization.RequestHours < 0 || meta.Authorization.DispatchHours < 0 {
+				t.Error("Authorization request_hours and dispatch_hours must be >= 0")
+			}
+			if approval.NeedsWorkflow(ca) {
+				if meta.Authorization.RequestHours <= 0 || meta.Authorization.DispatchHours <= 0 {
+					t.Error("peer approval actions must set authorization.request_hours and authorization.dispatch_hours")
+				}
+			} else {
+				if meta.Authorization.RequestHours != 0 || meta.Authorization.DispatchHours != 0 {
+					t.Error("approval none actions must not set request_hours or dispatch_hours")
+				}
 			}
 			if meta.TimeoutSeconds <= 0 {
 				t.Errorf("TimeoutSeconds must be > 0, got %d", meta.TimeoutSeconds)
@@ -81,6 +97,17 @@ func TestAllRegisteredActions_Conformance(t *testing.T) {
 
 			if strings.Contains(meta.Name, "-") {
 				t.Errorf("Name should use snake_case (underscores), got %q", meta.Name)
+			}
+			if _, err := uuid.Parse(meta.Name); err == nil {
+				t.Errorf("Name must not be UUID-shaped, got %q", meta.Name)
+			}
+			if approval.NeedsWorkflow(ca) {
+				if !ca.Checks.Directory {
+					t.Error("peer approval actions must enable checks.directory")
+				}
+				if !ca.Checks.Title {
+					t.Error("peer approval actions must enable checks.title")
+				}
 			}
 
 			// --- Scope-RBAC consistency ---

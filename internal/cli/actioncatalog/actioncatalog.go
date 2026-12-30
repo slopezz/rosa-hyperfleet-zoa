@@ -78,8 +78,8 @@ func Markdown(targetType string) (string, error) {
 		targets := strings.Join(meta.TargetTypes, ", ")
 		fmt.Fprintf(&b, "## %s\n\n", meta.Name)
 		fmt.Fprintf(&b, "- **Scope:** %s · **Type:** %s · **Mode:** %s", meta.Scope, meta.Type, meta.ExecutionMode)
-		if meta.Authorization.Approval != "" {
-			fmt.Fprintf(&b, " · **Approval:** %s", meta.Authorization.Approval)
+		if len(meta.Authorization.Approval) > 0 {
+			fmt.Fprintf(&b, " · **Approval:** %s", string(meta.Authorization.Approval))
 		}
 		b.WriteString("\n")
 		fmt.Fprintf(&b, "- **Also on:** %s\n", targets)
@@ -129,14 +129,18 @@ func ClientActionFromMetadata(m actions.ActionMetadata) client.Action {
 		})
 	}
 	return client.Action{
-		Name:                 m.Name,
-		Scope:                m.Scope,
-		Type:                 m.Type,
-		ExecutionMode:        m.ExecutionMode,
-		Description:          m.Description,
-		Examples:             m.Examples,
-		Params:               params,
-		Authorization:        client.ActionAuthorization{Approval: m.Authorization.Approval},
+		Name:          m.Name,
+		Scope:         m.Scope,
+		Type:          m.Type,
+		ExecutionMode: m.ExecutionMode,
+		Description:   m.Description,
+		Examples:      m.Examples,
+		Params:        params,
+		Authorization: client.ActionAuthorization{
+			Approval:      m.Authorization.Approval,
+			RequestHours:  m.Authorization.RequestHours,
+			DispatchHours: m.Authorization.DispatchHours,
+		},
 		DryRunAction:         m.DryRunAction,
 		WriteCooldownSeconds: m.WriteCooldownSeconds,
 		TimeoutSeconds:       m.TimeoutSeconds,

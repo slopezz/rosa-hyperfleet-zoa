@@ -24,7 +24,7 @@ func Markdown(targetType string) (string, error) {
 	b.WriteString("- Every request **must** include `--reason TICKET`.\n")
 	b.WriteString("- Escalate minimally: `kube_read` / `aws_read` → `*-write` → `*-elevated` only when needed.\n")
 	b.WriteString("- Operator runs **`zoa breakglass activate`** themselves after approve (never auto with `--wait`).\n")
-	b.WriteString("- Peer approve from laptop: `zoa approve <deployment>/<request-id>` when workflow requires it.\n\n")
+	b.WriteString("- Peer approve from laptop: `zoa breakglass approve <deployment>/<request-id>` when workflow requires it.\n\n")
 
 	b.WriteString("## Break-glass request flags\n\n")
 	b.WriteString("These apply to every `zoa breakglass request` (same as `zoa breakglass describe <profile>`).\n\n")

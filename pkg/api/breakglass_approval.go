@@ -1,61 +1,36 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/store"
 )
 
-type approvalBody struct {
-	Comment string `json:"comment"`
-	Note    string `json:"note"`
+func (h *Handler) handleBreakglassRequestApprove(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	req, err := h.breakglassStore.Get(r.Context(), id)
+	if err != nil || req == nil {
+		writeError(w, http.StatusNotFound, "not_found", "request not found")
+		return
+	}
+	h.approveBreakglassByID(w, r, req)
 }
 
-func (h *Handler) handleApproveBreakglassOrExecution(w http.ResponseWriter, r *http.Request) {
-	id := resolveResourceID(strings.TrimSpace(r.PathValue("id")))
-	if id == "" {
-		writeError(w, http.StatusBadRequest, "invalid_request", "id is required")
+func (h *Handler) handleBreakglassRequestReject(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	req, err := h.breakglassStore.Get(r.Context(), id)
+	if err != nil || req == nil {
+		writeError(w, http.StatusNotFound, "not_found", "request not found")
 		return
 	}
-	if bg, err := h.breakglassStore.Get(r.Context(), id); err == nil && bg != nil {
-		h.handleApproveBreakglass(w, r, bg)
-		return
-	}
-	if h.executionStore != nil {
-		if exec, err := h.executionStore.Get(r.Context(), id); err == nil && exec != nil {
-			writeError(w, http.StatusNotImplemented, "not_implemented", "execution approval not yet enabled")
-			return
-		}
-	}
-	writeError(w, http.StatusNotFound, "not_found", "request not found")
+	h.rejectBreakglassByID(w, r, req)
 }
 
-func (h *Handler) handleRejectBreakglassOrExecution(w http.ResponseWriter, r *http.Request) {
-	id := resolveResourceID(strings.TrimSpace(r.PathValue("id")))
-	if id == "" {
-		writeError(w, http.StatusBadRequest, "invalid_request", "id is required")
-		return
-	}
-	if bg, err := h.breakglassStore.Get(r.Context(), id); err == nil && bg != nil {
-		h.handleRejectBreakglass(w, r, bg)
-		return
-	}
-	if h.executionStore != nil {
-		if exec, err := h.executionStore.Get(r.Context(), id); err == nil && exec != nil {
-			writeError(w, http.StatusNotImplemented, "not_implemented", "execution rejection not yet enabled")
-			return
-		}
-	}
-	writeError(w, http.StatusNotFound, "not_found", "request not found")
-}
-
-func (h *Handler) handleApproveBreakglass(w http.ResponseWriter, r *http.Request, req *store.BreakglassRequest) {
+func (h *Handler) approveBreakglassByID(w http.ResponseWriter, r *http.Request, req *store.BreakglassRequest) {
 	approver, _, _ := h.resolveIdentity(r)
-	note := decodeApprovalNote(r)
-	if err := ApproveBreakglassRequest(r.Context(), h.breakglassStore, req, approver, note); err != nil {
+	if err := ApproveBreakglassRequest(r.Context(), h.approvalEngine, h.breakglassStore, req, approver); err != nil {
 		h.logger.Error("approve breakglass", "error", err)
+		h.auditBreakglassDecision(r, breakglassDecisionHTTPStatus(err), true, req)
 		writeBreakglassDecisionError(w, err)
 		return
 	}
@@ -65,14 +40,13 @@ func (h *Handler) handleApproveBreakglass(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
-	h.recordAudit(r, http.StatusOK, AuditActionBreakglassApprove, req.RequestID,
-		withReason(req.Reason), withAuditPath(breakglassAuditPath(req.Profile, "approve")))
+	h.auditBreakglassDecision(r, http.StatusOK, true, req)
 }
 
-func (h *Handler) handleRejectBreakglass(w http.ResponseWriter, r *http.Request, req *store.BreakglassRequest) {
+func (h *Handler) rejectBreakglassByID(w http.ResponseWriter, r *http.Request, req *store.BreakglassRequest) {
 	approver, _, _ := h.resolveIdentity(r)
-	note := decodeApprovalNote(r)
-	if err := RejectBreakglassRequest(r.Context(), h.breakglassStore, req, approver, note); err != nil {
+	if err := RejectBreakglassRequest(r.Context(), h.approvalEngine, h.breakglassStore, req, approver); err != nil {
+		h.auditBreakglassDecision(r, breakglassDecisionHTTPStatus(err), false, req)
 		writeBreakglassDecisionError(w, err)
 		return
 	}
@@ -82,15 +56,5 @@ func (h *Handler) handleRejectBreakglass(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
-	h.recordAudit(r, http.StatusOK, AuditActionBreakglassReject, req.RequestID,
-		withReason(req.Reason), withAuditPath(breakglassAuditPath(req.Profile, "reject")))
-}
-
-func decodeApprovalNote(r *http.Request) string {
-	var body approvalBody
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.Note != "" {
-		return body.Note
-	}
-	return body.Comment
+	h.auditBreakglassDecision(r, http.StatusOK, false, req)
 }

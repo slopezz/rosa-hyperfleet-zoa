@@ -21,4 +21,7 @@ const (
 	AuditActionBreakglassApprove  = "breakglass_approve"
 	AuditActionBreakglassReject   = "breakglass_reject"
 	AuditActionBreakglassHistory  = "breakglass_history"
+
+	AuditActionExecutionApprove = "execution_approve"
+	AuditActionExecutionReject  = "execution_reject"
 )

@@ -154,7 +154,7 @@ func breakglassRequestNextStep(req *client.BreakglassRequest, deployment string,
 		if timedOut {
 			return fmt.Sprintf("zoa breakglass get %s --wait", req.RequestID)
 		}
-		return fmt.Sprintf("Peer: zoa approve %s/%s", deployment, req.RequestID)
+		return fmt.Sprintf("Peer: zoa breakglass approve %s/%s", deployment, req.RequestID)
 	case "denied", "expired":
 		return ""
 	default:
@@ -165,7 +165,7 @@ func breakglassRequestNextStep(req *client.BreakglassRequest, deployment string,
 func printBreakglassRequestDetail(w io.Writer, req *client.BreakglassRequest, deployment string, timedOut bool, next string) {
 	fmt.Fprintf(w, "  status: %s\n", breakglassLifecycleStatus(req))
 	fmt.Fprintf(w, "  approval: %s\n", breakglassWorkflowApproval(req))
-	if d := breakglassDecidedSummary(req); d != "" {
+	if d := breakglassReviewedSummary(req); d != "" {
 		fmt.Fprintf(w, "  decided: %s\n", d)
 	}
 	if req.RequestExpiresAt != "" {
@@ -185,7 +185,7 @@ func printBreakglassRequestDetail(w io.Writer, req *client.BreakglassRequest, de
 		if timedOut {
 			fmt.Fprintln(w, "  still pending approval (poll timed out)")
 		}
-		fmt.Fprintf(w, "  peer approve: zoa approve %s/%s\n", deployment, req.RequestID)
+		fmt.Fprintf(w, "  peer approve: zoa breakglass approve %s/%s\n", deployment, req.RequestID)
 		fmt.Fprintf(w, "  track:        zoa breakglass get %s --wait\n", req.RequestID)
 	case "denied":
 		fmt.Fprintln(w, "  denied — do not activate")
@@ -203,7 +203,7 @@ func printBreakglassRequestHints(w io.Writer, req *client.BreakglassRequest) {
 	case "active":
 		fmt.Fprintf(w, "  run: zoa breakglass activate %s\n", req.RequestID)
 	case "pending":
-		fmt.Fprintf(w, "  peer approve: zoa approve %s/%s\n", deployment, req.RequestID)
+		fmt.Fprintf(w, "  peer approve: zoa breakglass approve %s/%s\n", deployment, req.RequestID)
 		fmt.Fprintf(w, "  track:        zoa breakglass get %s --wait\n", req.RequestID)
 	}
 }

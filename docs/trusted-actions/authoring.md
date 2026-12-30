@@ -139,6 +139,10 @@ func TestMyAction(t *testing.T) {
 4. **Verify state before mutating** — check replicas > 0, resource exists, etc.
 5. **Return affected resources** — populate `ActionResult.AffectedResources` for audit
 
+For **kube** writes, use API kinds (e.g. `Deployment`) with `namespace` and a past-tense or state verb (`restarted`, `deleted`).
+
+For **aws** writes, use a stable logical kind (e.g. `rds-db-instance`), leave `namespace` empty, set `name` to the primary AWS identifier, and use an action string that matches what the TA actually did (e.g. `reboot-requested` when the API accepts async work and the TA does not wait for completion). Pair with `DryRunAction` pointing at a describe/read TA when operators need a preview.
+
 ## Discovering Actions
 
 Run `zoa action catalog` to see all registered TAs and `zoa action describe <name>` for details. All TAs live as flat files in `pkg/actions/` — look at existing implementations as reference.

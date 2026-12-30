@@ -9,15 +9,11 @@ import (
 func TestValidateProfile_WhenReadScopeHasPatchVerb_ItShouldReject(t *testing.T) {
 	def := &Definition{
 		Metadata: ProfileMetadata{
-			Name:        "bad-read",
-			Scope:       ScopeKube,
-			Type:        TypeRead,
-			Description: "test",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Name:          "bad-read",
+			Scope:         ScopeKube,
+			Type:          TypeRead,
+			Description:   "test",
+			Authorization: testAuthAssociate24Grant4,
 		},
 		RBAC: func(string) []actions.RBACRule {
 			return []actions.RBACRule{
@@ -33,15 +29,11 @@ func TestValidateProfile_WhenReadScopeHasPatchVerb_ItShouldReject(t *testing.T) 
 func TestValidateProfile_WhenWriteScopeListsSecrets_ItShouldReject(t *testing.T) {
 	def := &Definition{
 		Metadata: ProfileMetadata{
-			Name:        "bad-secrets",
-			Scope:       ScopeKube,
-			Type:        TypeWrite,
-			Description: "test",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Name:          "bad-secrets",
+			Scope:         ScopeKube,
+			Type:          TypeWrite,
+			Description:   "test",
+			Authorization: testAuthAssociate24Grant4,
 		},
 		RBAC: func(string) []actions.RBACRule {
 			return []actions.RBACRule{
@@ -57,15 +49,11 @@ func TestValidateProfile_WhenWriteScopeListsSecrets_ItShouldReject(t *testing.T)
 func TestValidateProfile_WhenElevatedScopeListsSecretRead_ItShouldAllow(t *testing.T) {
 	def := &Definition{
 		Metadata: ProfileMetadata{
-			Name:        "elevated-secrets",
-			Scope:       ScopeKube,
-			Type:        TypeElevated,
-			Description: "test",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   1,
-				DefaultRequestHours: 8,
-			},
+			Name:          "elevated-secrets",
+			Scope:         ScopeKube,
+			Type:          TypeElevated,
+			Description:   "test",
+			Authorization: testAuthPrincipal8Grant1,
 		},
 		RBAC: func(string) []actions.RBACRule {
 			return []actions.RBACRule{
@@ -80,12 +68,8 @@ func TestValidateProfile_WhenElevatedScopeListsSecretRead_ItShouldAllow(t *testi
 	}
 }
 
-func elevatedTestAuth() Authorization {
-	return Authorization{
-		Approval:            "none",
-		DefaultGrantHours:   1,
-		DefaultRequestHours: 8,
-	}
+func elevatedTestAuth() ProfileAuthorization {
+	return testAuthPrincipal8Grant1
 }
 
 func TestValidateProfile_WhenElevatedGrantsDeleteWithStarResources_ItShouldReject(t *testing.T) {
@@ -134,15 +118,11 @@ func TestValidateProfile_WhenElevatedGrantsDeleteOnNamespaces_ItShouldReject(t *
 func TestValidateProfile_WhenWriteGrantsPodsExec_ItShouldReject(t *testing.T) {
 	def := &Definition{
 		Metadata: ProfileMetadata{
-			Name:        "bad-exec",
-			Scope:       ScopeKube,
-			Type:        TypeWrite,
-			Description: "test",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Name:          "bad-exec",
+			Scope:         ScopeKube,
+			Type:          TypeWrite,
+			Description:   "test",
+			Authorization: testAuthAssociate24Grant4,
 		},
 		RBAC: func(string) []actions.RBACRule {
 			return []actions.RBACRule{
@@ -180,15 +160,11 @@ func TestValidateProfile_WhenElevatedGrantsSecretWrite_ItShouldReject(t *testing
 func TestValidateProfile_WhenKubeScopeMutatesClusterRoleBindings_ItShouldReject(t *testing.T) {
 	def := &Definition{
 		Metadata: ProfileMetadata{
-			Name:        "bad-bind",
-			Scope:       ScopeKube,
-			Type:        TypeWrite,
-			Description: "test",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Name:          "bad-bind",
+			Scope:         ScopeKube,
+			Type:          TypeWrite,
+			Description:   "test",
+			Authorization: testAuthAssociate24Grant4,
 		},
 		RBAC: func(string) []actions.RBACRule {
 			return []actions.RBACRule{

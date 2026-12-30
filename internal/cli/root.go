@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/spf13/cobra"
@@ -27,9 +28,9 @@ type GlobalOptions struct {
 	AccessFunctionURL    string
 	AccessInvokerRoleARN string
 
-	// Deployment is set by individual commands (targets positional arg,
-	// session --deployment flag) to enable auto-resolution of the Access
-	// URL and invoker role from SSM. Not a user-facing global flag.
+	// Deployment selects Central SSM /zoa/deployments/<name> for laptop Access.
+	// Set via --deployment, ZOA_DEPLOYMENT_NAME, session/targets positional args,
+	// or parsed from compound ids on approve/reject.
 	Deployment string
 
 	// ClientFactory overrides client creation for testing.
@@ -69,6 +70,10 @@ Inside the boundary — Trusted Actions (API Lambda; ZOA_API_URL is set on the t
   zoa action run <action> --reason ROSAENG-1234 ...
   zoa action list / history / get / output / logs / download
 
+Laptop — peer approve or list/history without a boundary session ([deployment] or ZOA_DEPLOYMENT_NAME):
+  zoa action history us-east-1 --approval pending
+  zoa action approve us-east-1/<execution-id>
+
 Discovery and session commands resolve the Access Lambda from the deployment name,
 assume the invoker role, and call the Access API. ECS Exec uses scoped credentials
 from Access on join (not deployment-admin roles). Requires session-manager-plugin.
@@ -78,6 +83,7 @@ All requests use your default AWS credential chain (SigV4).`,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			applyAPIURLFromEnv(global)
+			applyDeploymentFromEnv(global)
 			name := cmd.Name()
 			if name == "version" || name == "completion" || name == "help" {
 				return nil
@@ -104,14 +110,18 @@ All requests use your default AWS credential chain (SigV4).`,
 			if cmd.Parent() != nil && cmd.Parent().Name() == "session" {
 				return nil
 			}
-			if global.APIURL == "" {
-				return fmt.Errorf("ZOA_API_URL not set\n\n  export ZOA_API_URL=\"https://<id>.lambda-url.<region>.on.aws\"")
+			if cmd.Parent() != nil && accessListCommandName(cmd.Parent().Name(), name) {
+				return nil
+			}
+			if err := requireAPIOrAccessDeployment(global); err != nil {
+				return err
 			}
 			return nil
 		},
 	}
 
 	cmd.PersistentFlags().StringVar(&global.APIURL, "api-url", "", "API Lambda URL for Trusted Actions (env: ZOA_API_URL); not used for session/discovery")
+	cmd.PersistentFlags().StringVar(&global.Deployment, "deployment", "", "Deployment name for laptop Access (env: ZOA_DEPLOYMENT_NAME); list with zoa deployments")
 	cmd.PersistentFlags().StringVar(&global.Region, "region", os.Getenv("AWS_REGION"), "AWS region override for custom CNAME endpoints (env: AWS_REGION)")
 	cmd.PersistentFlags().StringVar(&global.DeploymentsRegion, "deployments-region", "", "Pin Central SSM region for /zoa/deployments; empty = try us-east-1 then eu-west-1 on error (deployments, targets, session)")
 	cmd.PersistentFlags().StringVar(&global.AccessFunctionURL, "access-url", "", "Access Lambda URL; with --invoker-role-arn skips Central deployment SSM autodiscovery (targets and session only)")
@@ -143,12 +153,6 @@ All requests use your default AWS credential chain (SigV4).`,
 	breakglassCmd := newBreakglassCommand(global)
 	breakglassCmd.GroupID = cmdGroupBreakglass
 
-	approveCmd := newApproveCommand(global)
-	approveCmd.GroupID = cmdGroupBoundary
-
-	rejectCmd := newRejectCommand(global)
-	rejectCmd.GroupID = cmdGroupBoundary
-
 	actionCmd := newActionCommand(global)
 	actionCmd.GroupID = cmdGroupTA
 
@@ -166,8 +170,6 @@ All requests use your default AWS credential chain (SigV4).`,
 		targetsCmd,
 		sessionCmd,
 		breakglassCmd,
-		approveCmd,
-		rejectCmd,
 		actionCmd,
 		auditCmd,
 		versionCmd,
@@ -184,6 +186,37 @@ func applyAPIURLFromEnv(global *GlobalOptions) {
 	}
 }
 
+func applyDeploymentFromEnv(global *GlobalOptions) {
+	if global.Deployment != "" {
+		return
+	}
+	if d := os.Getenv("ZOA_DEPLOYMENT_NAME"); d != "" {
+		global.Deployment = strings.TrimSpace(d)
+	}
+}
+
+// requireAPIOrAccessDeployment ensures boundary commands have ZOA_API_URL and laptop
+// Access commands have a deployment (or direct Access URL override on supported cmds).
+func requireAPIOrAccessDeployment(global *GlobalOptions) error {
+	if global.APIURL != "" {
+		return nil
+	}
+	if global.Deployment != "" {
+		return nil
+	}
+	if accessclient.DirectAccessOverrideActive(global.AccessFunctionURL, global.AccessInvokerRoleARN) {
+		return nil
+	}
+	return fmt.Errorf(`no API endpoint configured
+
+  Inside a boundary session:
+    export ZOA_API_URL="https://<id>.lambda-url.<region>.on.aws"
+
+  From the laptop (Access Lambda):
+    zoa ... --deployment <name>     # names from: zoa deployments
+    export ZOA_DEPLOYMENT_NAME=<name>`)
+}
+
 func getClient(global *GlobalOptions) (APIClient, error) {
 	if global.ClientFactory != nil {
 		return global.ClientFactory(global)
@@ -198,7 +231,7 @@ func getClient(global *GlobalOptions) (APIClient, error) {
 	if global.Deployment != "" {
 		return newDeploymentClient(global)
 	}
-	return nil, fmt.Errorf("ZOA_API_URL not set and no --deployment provided")
+	return nil, fmt.Errorf("no API endpoint: set ZOA_API_URL (boundary) or --deployment / ZOA_DEPLOYMENT_NAME (laptop Access)")
 }
 
 // newRealClient: explicit API Function URL. Credential split in loadAPIAWSConfigForRealClient

@@ -70,7 +70,13 @@ func NewExecutionStore(client DynamoDBAPI, tableName string, ttlDays int) *Dynam
 
 func (s *DynamoDBExecutionStore) Create(ctx context.Context, exec *Execution) error {
 	exec.TTL = time.Now().AddDate(0, 0, s.ttlDays).Unix()
-	exec.TargetStatusKey = string(exec.Status) + "#" + exec.CreatedAt
+	if exec.TargetStatusKey == "" {
+		suffix := exec.CreatedAt
+		if exec.Approval == "pending" && exec.RequestExpiresAt != "" {
+			suffix = exec.RequestExpiresAt
+		}
+		exec.TargetStatusKey = string(exec.Status) + "#" + suffix
+	}
 	exec.DateBucket = exec.CreatedAt[:10]
 
 	item, err := attributevalue.MarshalMap(exec)
@@ -320,6 +326,12 @@ func (s *DynamoDBExecutionStore) applyFilterConditions(builder expression.Builde
 	}
 	if filter.Force != nil {
 		conditions = append(conditions, expression.Name("force").Equal(expression.Value(*filter.Force)))
+	}
+	if filter.Approval != nil {
+		conditions = append(conditions, expression.Name("approval").Equal(expression.Value(*filter.Approval)))
+	}
+	if filter.Reviewer != nil {
+		conditions = append(conditions, expression.Name("reviewer").Equal(expression.Value(*filter.Reviewer)))
 	}
 	if len(conditions) > 0 {
 		combined := conditions[0]
@@ -651,7 +663,7 @@ func (s *DynamoDBExecutionStore) ListByTargetAndAction(ctx context.Context, targ
 
 func (s *DynamoDBExecutionStore) CountActiveByTarget(ctx context.Context, target string) (int, error) {
 	var total int
-	for _, status := range []Status{StatusDispatched, StatusApproved} {
+	for _, status := range []Status{StatusDispatched} {
 		count, err := s.countByTargetAndStatus(ctx, target, status)
 		if err != nil {
 			return 0, err

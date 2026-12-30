@@ -131,10 +131,11 @@ Do **not** use `ZOA_API_URL` for session discovery—that is the **API** plane i
 
 | Variable          | Purpose                                                                                    | CLI flag        | Commands                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------ | --------------- | ----------------------------------------------------------------------- |
-| `ZOA_API_URL`     | API Lambda Function URL (which **target VPC / EKS cluster** TAs run against)               | `--api-url`     | `zoa action …`, `zoa breakglass …`, `zoa audit` (not session/discovery) |
-| `AWS_REGION`      | Region for SigV4 / custom endpoints                                                        | `--region`      | All commands that call AWS or the API                                   |
-| `ZOA_REASON`      | Default Jira/PD reason for the session                                                     | `--reason`      | `zoa action run`, `zoa session start`                                   |
-| `ZOA_TARGET_TYPE` | `rc` or `mc` for **offline** TA catalog filter (same meaning as **TYPE** in `zoa targets`) | `--target-type` | `zoa action catalog` / `zoa action describe` with `--offline`           |
+| `ZOA_API_URL`          | API Lambda Function URL (which **target VPC / EKS cluster** TAs run against)               | `--api-url`     | Boundary: `zoa action …`, `zoa breakglass …`, `zoa audit` |
+| `ZOA_DEPLOYMENT_NAME`  | Deployment name for **laptop Access** (from `zoa deployments`)                             | `--deployment`  | Laptop: `zoa action` / `zoa breakglass` **list**, **history**, **approve** / **reject** |
+| `AWS_REGION`           | Region for SigV4 / custom endpoints                                                        | `--region`      | All commands that call AWS or the API                                   |
+| `ZOA_REASON`           | Default Jira/PD reason for the session                                                     | `--reason`      | `zoa action run`, `zoa session start`                                   |
+| `ZOA_TARGET_TYPE`      | `rc` or `mc` for **offline** TA catalog filter (same meaning as **TYPE** in `zoa targets`) | `--target-type` | `zoa action catalog` / `zoa action describe` with `--offline`           |
 
 **Not env-backed (flags only):** TA **parameters** on `zoa action run` (`-n`, `-A`, `--resource`, `--param`, …) — there is no `ZOA_NAMESPACE`-style env; use flags or `--param`.
 
@@ -150,10 +151,11 @@ These apply to **every** subcommand (`session`, `action`, `breakglass`, `audit`,
 
 | Flag                   | Short | Env var       | Description                                                                                                                   |
 | ---------------------- | ----- | ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `--api-url`            |       | `ZOA_API_URL` | **API** Lambda URL (Trusted Actions). Not used for session/discovery.                                                         |
-| `--deployments-region` |       | _(none)_      | Central SSM region for `/zoa/deployments` (`deployments`, `targets`, `session`; default: failover `us-east-1` → `eu-west-1`). |
-| `--access-url`         |       | _(none)_      | Direct Access URL (`targets`, `session` only); requires `--invoker-role-arn`; skips Central deployment SSM autodiscovery.     |
-| `--invoker-role-arn`   |       | _(none)_      | Direct Access invoker role (`targets`, `session` only); requires `--access-url`.                                              |
+| `--api-url`            |       | `ZOA_API_URL`          | **API** Lambda URL (boundary Trusted Actions). Not used for session/discovery.                                                                 |
+| `--deployment`         |       | `ZOA_DEPLOYMENT_NAME`  | Laptop **Access** routing (`action` / `breakglass` list, history, approve). Optional inside boundary when `ZOA_API_URL` is set.                |
+| `--deployments-region` |       | _(none)_               | Central SSM region for `/zoa/deployments` (`deployments`, `targets`, `session`; default: failover `us-east-1` → `eu-west-1`).                 |
+| `--access-url`         |       | _(none)_               | Direct Access URL (`targets`, `session` only); requires `--invoker-role-arn`; skips Central deployment SSM autodiscovery.                  |
+| `--invoker-role-arn`   |       | _(none)_               | Direct Access invoker role (`targets`, `session` only); requires `--access-url`.                                                            |
 | `--output`             | `-o`  |               | `table` (default), `wide`, or `json`                                                                                          |
 | `--region`             |       | `AWS_REGION`  | AWS region for SigV4 and custom endpoints                                                                                     |
 | `--help`               | `-h`  |               | Help for the current command                                                                                                  |
@@ -164,8 +166,8 @@ These apply to **every** subcommand (`session`, `action`, `breakglass`, `audit`,
 
 | Command                | Description                                                                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deployments`          | List deployments from Central SSM `us-east-1` (default: deployment, region, Access URL, invoker; `-o wide` adds account ID; `-o json`)      |
-| `targets <deployment>` | List targets (RC + MC) for a deployment (default: target, region, type, status; `-o wide` / `-o json` for VPC, subnets, ECS, API URL, etc.) |
+| `deployments`          | List deployments from Central SSM (default: environment, deployment, region, Access URL, invoker; `-o wide` adds account ID; `-o json` includes `environment` per item beside `deployment_name`) |
+| `targets <deployment>` | List targets (RC + MC) for a deployment (default: environment, target, region, type, status; `-o wide` / `-o json` includes `environment` at list root plus VPC, subnets, ECS, API URL, etc.) |
 
 ### Boundary sessions (laptop — Access Lambda)
 
@@ -184,12 +186,24 @@ These apply to **every** subcommand (`session`, `action`, `breakglass`, `audit`,
 
 **Access control (server-side):** the Access Lambda binds each session to the **operator** from your SigV4 identity (IAM role session name). **`session join`** and **`session terminate`** return **403** if you are not the owner. **`session list`** sends **`mine=true`** so you only see your own sessions. **`session history`** lists **all operators** for audit/situational awareness (audited). You cannot join someone else's boundary shell even if you know their session id; Exec credentials are vended only after an ownership check. See [Operator workflow — ownership](guides/operator-workflow.md#4-start-session-join-exec-and-ownership) and [Access API — sessions](reference/api-reference.md#get-apiv0sessions).
 
-### Laptop approval (Access Lambda)
+### Laptop — peer queue and approval (Access Lambda)
 
-| Command                                           | Description                 |
-| ------------------------------------------------- | --------------------------- |
-| `approve <deployment>/<request-id> [--comment …]` | Approve pending break-glass |
-| `reject <deployment>/<request-id> [--comment …]`  | Reject pending break-glass  |
+Resolves the same way as **`zoa session list|history <deployment>`**: Central SSM `/zoa/deployments/<name>` → Access Function URL + invoker role. **Not** used inside a boundary when **`ZOA_API_URL`** is set (API Lambda instead).
+
+| Command | Description |
+| ------- | ----------- |
+| `action history [deployment]` | Fleet-wide TA rows (audited). On laptop, pass **deployment** (or `--deployment` / `ZOA_DEPLOYMENT_NAME`). |
+| `action list [deployment]` | Your TA rows only (`mine=true`; not audited). Useful while waiting for peer approve outside boundary. |
+| `action approve <deployment>/<execution-id>` | Approve pending TA |
+| `action reject <deployment>/<execution-id>` | Reject pending TA |
+| `breakglass history [deployment]` | Fleet-wide break-glass requests (audited) |
+| `breakglass list [deployment]` | Your break-glass requests only |
+| `breakglass approve <deployment>/<request-id>` | Approve pending break-glass |
+| `breakglass reject <deployment>/<request-id>` | Reject pending break-glass |
+
+**Access on laptop** exposes **list/history** only (table fields from the API). There is **no** `action get` / `output` / `download` on Access — peers review the queue without execution artifacts.
+
+Approve/reject use an empty HTTP body (no comment flags).
 
 ### Trusted Actions (boundary — API Lambda via `ZOA_API_URL`)
 
@@ -199,9 +213,10 @@ Parent command: **`zoa action`**.
 | -------------------------- | ----------------------------------------------------- |
 | `action catalog`           | List available Trusted Actions (`--offline`, filters) |
 | `action describe <action>` | Show TA details (params, scope, timeout)              |
-| `action run <action>`      | Execute a Trusted Action                              |
-| `action list`              | Your executions (`mine=true`; not audited)            |
-| `action history`           | Fleet-wide executions (audited)                       |
+| `action run <action>`      | Create/run a TA (catalog name)                        |
+| `action run <execution-id>`| Dispatch an approved peer-gated execution (boundary)  |
+| `action list [deployment]` | Your executions (`mine=true`; not audited). Omitted **deployment** in boundary. |
+| `action history [deployment]` | Fleet-wide executions (audited). Laptop: pass deployment for Access.        |
 | `action get <id>`          | Get execution details                                 |
 | `action output <id>`       | Show execution output                                 |
 | `action logs <id>`         | Show execution logs                                   |
@@ -217,9 +232,9 @@ Prefer **`zoa action run`** first. Break-glass is for operations no TA covers ye
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `breakglass catalog [--offline]`                 | List profiles (`--scope`, `--type`; `--offline` = embedded catalog)                                                                                                                       |
 | `breakglass describe <profile>`                  | Profile details (RBAC / IAM notes; like `zoa action describe <action>`)                                                                                                                   |
-| `breakglass request <profile> --reason <ticket>` | Create request (`ZOA_REASON` default; auto-approve when catalog `approval: none`)                                                                                                         |
-| `breakglass list`                                | Your requests (`mine=true`; not audited). **REQUEST_EXPIRES** / **GRANT_EXPIRES** columns. Default = **all targets** (RC+MC); use **`-t` / `--target`** on MC sessions to narrow the view |
-| `breakglass history`                             | All operators (audited); same filters as `list` plus `--operator`                                                                                                                         |
+| `breakglass request <profile> --reason <ticket>` | Create request (`ZOA_REASON` default); shipped profiles start **`approval=pending`** until peer approve                                                                                |
+| `breakglass list [deployment]`                   | Your requests (`mine=true`; not audited). Laptop: optional **deployment** for Access. Default = **all targets** (RC+MC); **`-t` / `--target`** to narrow. |
+| `breakglass history [deployment]`                | All operators (audited); same filters as `list` plus `--operator`. Laptop: deployment for Access.                                                       |
 | `breakglass get <request-id>`                    | Human metadata on stdout; **`--wait`** polls approval only (no activate). **`-o json`** → API snake_case                                                                                  |
 | `breakglass activate <request-id>`               | Write creds under `~/.config/zoa/breakglass/`; re-run same id to refresh before cred TTL. Errors: [HTTP matrix](reference/api-reference.md#break-glass-http-errors)                       |
 
@@ -341,12 +356,11 @@ zoa action run get_resource --reason ROSAENG-1234 --namespace kube-system --reso
 zoa action run get_resource --reason ROSAENG-1234 --namespace kube-system --resource pods --async --wait
 
 # View results
-zoa action list --limit 10
-zoa action list --since 7d --status failed
-zoa action history --limit 10
-zoa action history -o wide              # Full details: dispatched/completed timestamps, log bytes
-zoa action history --since 7d           # Last 7 days
-zoa action history --since 2026-08-20 --until 2026-08-25  # Date range
+zoa action list us-east-1 --since 7d --approval pending   # laptop: your rows waiting for peer
+zoa action history us-east-1 --approval pending          # laptop: peer queue (Access)
+zoa action list --since 7d --status failed              # boundary: omit deployment
+zoa action history -o wide --since 7d                   # boundary: fleet audit view
+zoa action history --since 2026-08-20 --until 2026-08-25
 zoa action get <exec-id> --include-output
 zoa action output <exec-id>
 zoa action logs <exec-id>
@@ -388,8 +402,8 @@ zoa breakglass activate <request-id>
 zoa breakglass list -t mc01
 zoa breakglass get <request-id> -o json | jq '.req_session_id'
 
-# Laptop when profile approval is not none
-zoa approve us-east-1/<request-id> --comment "INC verified"
+# Laptop when profile requires peer workflow
+zoa breakglass approve us-east-1/<request-id>
 ```
 
 ## Special actions
@@ -499,13 +513,9 @@ Compound ID: `<deployment>/<session-uuid>` (same form as `session join` / `sessi
 | `--until`    |       | End of time window (default: now). See [Time Formats](#time-formats).     |
 | `--limit`    |       | Max results (max 200, default 50)                                         |
 
-### Laptop approval (Access Lambda)
+### Laptop approval (`breakglass approve|reject`, `action approve|reject`)
 
-#### `approve` / `reject`
-
-| Flag        | Description        |
-| ----------- | ------------------ |
-| `--comment` | Optional peer note |
+Positional compound id only — no flags beyond global output/config.
 
 ### Trusted Actions (API Lambda)
 
@@ -605,9 +615,11 @@ zoa action download <exec-id> -f /tmp/must-gather.tar.gz
 
 Use `zoa action describe must_gather` for parameters such as `extra_namespaces` and `skip_must_gather_image` (pass via `--param` unless a shared flag exists). For kube reads, prefer `-n`, `-A`, `--resource`, `--name`, `-l`, `-v` where applicable.
 
-#### `action list` / `action history`
+#### `action list [deployment]` / `action history [deployment]`
 
-`list` sends **`mine=true`** (your executions; not audited). `history` is the fleet-wide audit view (same filters plus **`--operator`** on `history` only). Shared flags:
+**Routing:** With **`ZOA_API_URL`** (boundary), omit **`[deployment]`** — the CLI calls the **API** Lambda. On the laptop (no `ZOA_API_URL`), pass **`[deployment]`** from `zoa deployments`, or **`--deployment`** / **`ZOA_DEPLOYMENT_NAME`** (same Access autodiscovery as `zoa session list <deployment>`).
+
+`list` sends **`mine=true`** (your executions; not audited). `history` is the fleet-wide audit view (same filters plus **`--operator`** on `history` only). Laptop **history** hits **Access** (`GET /trusted-actions/runs`); it does not enable `get` / `output` / `download`. Shared flags:
 
 | Flag               | Short | Description                                                                        |
 | ------------------ | ----- | ---------------------------------------------------------------------------------- |
@@ -677,7 +689,9 @@ Same catalog flags as `action catalog` / `action describe` for offline mode (`--
 | `--offline`     | Embedded profile catalog (no API call)             |
 | `--target-type` | Required with `--offline` on laptop unless env set |
 
-#### `breakglass list` / `history`
+#### `breakglass list [deployment]` / `history [deployment]`
+
+Same **deployment** routing as **`action list` / `action history`** (Access on laptop; API in boundary when `ZOA_API_URL` is set).
 
 | Flag              | Short | Description                                                        |
 | ----------------- | ----- | ------------------------------------------------------------------ |
@@ -687,8 +701,8 @@ Same catalog flags as `action catalog` / `action describe` for offline mode (`--
 | `--until`         |       | `created_at` window end                                            |
 | `--status`        |       | Lifecycle: `pending`, `active`, `expired`, `denied`                |
 | `--approval`      |       | Workflow: `pending`, `approved`, `rejected`                        |
-| `--decided-by`    |       | Peer approver / rejecter                                           |
-| `--decided-since` |       | `decided_at` lower bound                                           |
+| `--reviewer`      |       | Peer approver / rejecter (`reviewer` on row)                       |
+| `--reviewed-since`|       | `reviewed_at` lower bound                                          |
 | `--limit`         |       | Max rows (default 50, max 200)                                     |
 | `--operator`      |       | **`history` only** — filter by requester                           |
 

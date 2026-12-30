@@ -404,6 +404,7 @@ func TestClient_ListTargets_WhenAccessReturnsFullTargetMetadata_ItShouldDecodeAl
 		"items": [{
 			"target_id": "eph-mc01",
 			"deployment_name": "us-east-1-eph",
+			"environment": "eph-dev",
 			"target_type": "mc",
 			"region": "us-east-1",
 			"status": "ready",
@@ -434,6 +435,9 @@ func TestClient_ListTargets_WhenAccessReturnsFullTargetMetadata_ItShouldDecodeAl
 		t.Fatalf("expected 1 target, got %d", len(list.Items))
 	}
 	got := list.Items[0]
+	if got.Environment != "eph-dev" {
+		t.Errorf("target environment = %q, want eph-dev", got.Environment)
+	}
 	if got.SubnetIds != "subnet-a,subnet-b" || got.SecurityGroupId != "sg-1" {
 		t.Errorf("subnet/sg: subnets=%q sg=%q", got.SubnetIds, got.SecurityGroupId)
 	}

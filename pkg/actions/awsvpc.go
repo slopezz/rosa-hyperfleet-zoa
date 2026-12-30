@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -22,12 +23,14 @@ type listVPCEndpoints struct{}
 
 func (l *listVPCEndpoints) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:           "list_vpc_endpoints",
-		Scope:          ScopeAWS,
-		Type:           TypeRead,
-		ExecutionMode:  ExecutionModeSync,
-		Description:    "List all VPC endpoints in the configured AWS region.",
-		Authorization:  AuthorizationConfig{Approval: "none"},
+		Name:          "list_vpc_endpoints",
+		Scope:         ScopeAWS,
+		Type:          TypeRead,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "List all VPC endpoints in the configured AWS region.",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:    []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds: 60,
 		Examples: []string{
@@ -85,12 +88,14 @@ type describeVPCEndpoint struct{}
 
 func (d *describeVPCEndpoint) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:           "describe_vpc_endpoint",
-		Scope:          ScopeAWS,
-		Type:           TypeRead,
-		ExecutionMode:  ExecutionModeSync,
-		Description:    "Describe a specific VPC endpoint by ID.",
-		Authorization:  AuthorizationConfig{Approval: "none"},
+		Name:          "describe_vpc_endpoint",
+		Scope:         ScopeAWS,
+		Type:          TypeRead,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "Describe a specific VPC endpoint by ID.",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:    []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds: 60,
 		Examples: []string{
@@ -136,28 +141,9 @@ func describeEndpoint(ctx context.Context, client EC2Client, params *ExecutionPa
 	}
 
 	ep := out.VpcEndpoints[0]
-	detail := map[string]interface{}{
-		"id":                  vpcSafeStr(ep.VpcEndpointId),
-		"vpcId":               vpcSafeStr(ep.VpcId),
-		"serviceName":         vpcSafeStr(ep.ServiceName),
-		"state":               string(ep.State),
-		"type":                string(ep.VpcEndpointType),
-		"subnetIds":           ep.SubnetIds,
-		"routeTableIds":       ep.RouteTableIds,
-		"networkInterfaceIds": ep.NetworkInterfaceIds,
-		"securityGroupIds":    securityGroupIDs(ep.Groups),
-		"privateDnsEnabled":   ep.PrivateDnsEnabled,
-	}
-	if ep.CreationTimestamp != nil {
-		detail["createdAt"] = ep.CreationTimestamp.Format("2006-01-02T15:04:05Z")
-	}
-
-	tags := make(map[string]string, len(ep.Tags))
-	for _, t := range ep.Tags {
-		tags[vpcSafeStr(t.Key)] = vpcSafeStr(t.Value)
-	}
-	if len(tags) > 0 {
-		detail["tags"] = tags
+	detail, err := awsSDKToOutputMap(ep)
+	if err != nil {
+		return nil, fmt.Errorf("marshal VPC endpoint %q: %w", endpointID, err)
 	}
 
 	return &ActionResult{
@@ -183,14 +169,6 @@ func compactEndpoint(ep ec2types.VpcEndpoint) map[string]interface{} {
 		"type":        string(ep.VpcEndpointType),
 		"name":        name,
 	}
-}
-
-func securityGroupIDs(groups []ec2types.SecurityGroupIdentifier) []string {
-	ids := make([]string, len(groups))
-	for i, g := range groups {
-		ids[i] = vpcSafeStr(g.GroupId)
-	}
-	return ids
 }
 
 func vpcSafeStr(s *string) string {

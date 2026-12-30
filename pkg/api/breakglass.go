@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/version"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/breakglass"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/catalog"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/metrics"
@@ -95,10 +96,20 @@ func (h *Handler) handleCreateBreakglassRequest(w http.ResponseWriter, r *http.R
 		writeBreakglassGrantAlreadyActive(w, existing)
 		return
 	}
+	if def.Metadata.Authorization.RequestHours <= 0 {
+		writeError(w, http.StatusInternalServerError, "profile_misconfigured", "authorization.request_hours required")
+		return
+	}
 	now := time.Now()
-	requestExpires := now.Add(time.Duration(def.Metadata.Authorization.DefaultRequestHours) * time.Hour)
+	requestExpires := now.Add(time.Duration(def.Metadata.Authorization.RequestHours) * time.Hour)
 
 	taskID, _ := extractTaskIDFromSigner(signerARN)
+	ca, err := approval.ParseCatalogApproval(def.Metadata.Authorization.Approval)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "profile_misconfigured", "invalid profile authorization")
+		return
+	}
+	needsPeer := approval.NeedsWorkflow(ca)
 	req := &store.BreakglassRequest{
 		RequestID:        uuid.NewString(),
 		Profile:          profile,
@@ -116,6 +127,9 @@ func (h *Handler) handleCreateBreakglassRequest(w http.ResponseWriter, r *http.R
 		CreatedAt:        now.Format(time.RFC3339Nano),
 		RequestExpiresAt: requestExpires.Format(time.RFC3339Nano),
 	}
+	if !needsPeer {
+		req.Approval = store.WorkflowApprovalNone
+	}
 
 	if err := h.breakglassStore.Create(r.Context(), req); err != nil {
 		h.logger.Error("create breakglass request", "error", err)
@@ -125,20 +139,29 @@ func (h *Handler) handleCreateBreakglassRequest(w http.ResponseWriter, r *http.R
 	h.recordAudit(r, http.StatusCreated, AuditActionBreakglassRequest, req.RequestID,
 		withReason(reasonValue), withAuditPath(breakglassAuditPath(profile, "requests")))
 
-	resp, err := ApproveBreakglassOnCreateWhenNoPeerWorkflow(r.Context(), h.breakglassStore, req, def)
-	if err != nil {
-		h.logger.Error("approve breakglass on create", "error", err, "request_id", req.RequestID)
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to approve break-glass request")
+	metrics.EmitGrantForBreakglassRequest(h.cfg.TargetCluster, metrics.GrantStepRequest, req)
+	if needsPeer {
+		writeJSON(w, http.StatusCreated, breakglassCreateResponse{
+			BreakglassRequest: req,
+			ApprovalRequired:  true,
+			ApprovalHint:      breakglassApprovalHint(h.cfg.DeploymentName, req.RequestID),
+		})
 		return
 	}
-	if resp != nil && resp.Status == store.StatusActive {
-		h.recordAudit(r, http.StatusOK, AuditActionBreakglassApprove, resp.RequestID,
-			withReason(reasonValue), withAuditPath(breakglassAuditPath(resp.Profile, "approve")))
-		req = resp
-	}
-
-	metrics.EmitGrantForBreakglassRequest(h.cfg.TargetCluster, metrics.GrantStepRequest, req)
 	writeJSON(w, http.StatusCreated, req)
+}
+
+type breakglassCreateResponse struct {
+	*store.BreakglassRequest
+	ApprovalRequired bool   `json:"approval_required,omitempty"`
+	ApprovalHint     string `json:"approval_hint,omitempty"`
+}
+
+func breakglassApprovalHint(deployment, requestID string) string {
+	if deployment != "" {
+		return fmt.Sprintf("zoa breakglass approve %s/%s", deployment, requestID)
+	}
+	return fmt.Sprintf("zoa breakglass approve %s", requestID)
 }
 
 func (h *Handler) handleGetBreakglassRequest(w http.ResponseWriter, r *http.Request) {
@@ -158,66 +181,14 @@ func (h *Handler) handleGetBreakglassRequest(w http.ResponseWriter, r *http.Requ
 
 func (h *Handler) handleListBreakglassRequests(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	filter := &store.BreakglassFilter{
-		Limit: 50,
+	operator, _, _ := h.resolveIdentity(r)
+	opPtr, ok := applyAPIMineOperatorFilter(w, q, operator)
+	if !ok {
+		return
 	}
 	// Same as GET /trusted-actions/runs: optional target filter; default lists all
 	// targets in the deployment table (RC + MC rows share BREAKGLASS_TABLE).
-	if v := q.Get("target"); v != "" {
-		filter.Target = &v
-	}
-	if v := q.Get("profile"); v != "" {
-		filter.Profile = &v
-	}
-	if v := q.Get("status"); v != "" {
-		s := store.Status(v)
-		filter.Status = &s
-	}
-	if v := q.Get("approval"); v != "" {
-		filter.Approval = &v
-	}
-	if v := q.Get("decided_by"); v != "" {
-		filter.DecidedBy = &v
-	}
-	if v := q.Get("since"); v != "" {
-		if t, err := parseTimeValue(v); err == nil {
-			filter.Since = &t
-		}
-	}
-	if v := q.Get("decided_since"); v != "" {
-		if t, err := parseTimeValue(v); err == nil {
-			filter.DecidedSince = &t
-		}
-	}
-	if v := q.Get("until"); v != "" {
-		if t, err := parseUntilTimeValue(v); err == nil {
-			filter.Before = &t
-		}
-	}
-	if v := q.Get("limit"); v != "" {
-		if n, err := fmt.Sscanf(v, "%d", &filter.Limit); n == 1 && err == nil && filter.Limit > 200 {
-			filter.Limit = 200
-		}
-	}
-
-	mine := q.Get("mine") == "true"
-	fleetView := !mine
-	if fleetView {
-		if v := q.Get("operator"); v != "" {
-			filter.Operator = &v
-		}
-	} else {
-		operator, _, _ := h.resolveIdentity(r)
-		if operator == "" {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "could not resolve operator identity")
-			return
-		}
-		if q.Get("operator") != "" {
-			writeError(w, http.StatusBadRequest, "invalid_query", "operator filter is not allowed with mine=true")
-			return
-		}
-		filter.Operator = &operator
-	}
+	filter := parseBreakglassListFilter(q, opPtr)
 
 	items, err := h.breakglassStore.ListAll(r.Context(), filter)
 	if err != nil {
@@ -225,7 +196,7 @@ func (h *Handler) handleListBreakglassRequests(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list requests")
 		return
 	}
-	if fleetView {
+	if listQueryFleetView(q) {
 		h.recordAudit(r, http.StatusOK, AuditActionBreakglassHistory, "", withReason(q.Get("operator")))
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"items": items, "count": len(items)})
@@ -241,16 +212,29 @@ func (h *Handler) handleActivateBreakglassRequest(w http.ResponseWriter, r *http
 	emitActivate := func() {
 		metrics.EmitGrantForBreakglassRequest(h.cfg.TargetCluster, metrics.GrantStepActivate, req)
 	}
-	if req.Status != store.StatusActive {
+	if req.Status == store.StatusRejected || req.Status == store.StatusExpired {
 		emitActivate()
-		writeError(w, http.StatusConflict, "grant_not_active", "request grant is not active")
+		writeError(w, http.StatusGone, "grant_not_active", "request is no longer activatable")
 		return
 	}
 	if req.Approval != store.WorkflowApprovalApproved {
 		emitActivate()
-		writeError(w, http.StatusConflict, "not_approved", "request approval is not approved")
+		code := "not_approved"
+		switch req.Approval {
+		case store.WorkflowApprovalPending:
+			code = "approval_pending"
+		case store.WorkflowApprovalRejected:
+			code = "approval_rejected"
+		}
+		writeError(w, http.StatusConflict, code, "request approval is not approved")
 		return
 	}
+	if req.Status != store.StatusPending && req.Status != store.StatusActive {
+		emitActivate()
+		writeError(w, http.StatusConflict, "invalid_status", "request is not pending activation")
+		return
+	}
+	firstActivate := req.Status == store.StatusPending
 	operator, signerARN, sessionID := h.resolveIdentity(r)
 	taskID, _ := extractTaskIDFromSigner(signerARN)
 	if req.Operator != "" && operator != "" && req.Operator != operator {
@@ -343,6 +327,15 @@ func (h *Handler) handleActivateBreakglassRequest(w http.ResponseWriter, r *http
 	}
 	if err := h.breakglassStore.AppendActivateEvent(r.Context(), id, ev); err != nil {
 		h.logger.Error("breakglass record activate", "error", err, "request_id", id)
+	}
+	if firstActivate {
+		updates := map[string]interface{}{}
+		if req.GrantExpiresAt != "" {
+			updates["grantExpiresAt"] = req.GrantExpiresAt
+		}
+		if err := h.breakglassStore.Transition(r.Context(), id, store.StatusPending, store.StatusActive, updates); err != nil {
+			h.logger.Error("breakglass activate status transition", "error", err, "request_id", id)
+		}
 	}
 	emitActivate()
 	writeJSON(w, http.StatusOK, resp)

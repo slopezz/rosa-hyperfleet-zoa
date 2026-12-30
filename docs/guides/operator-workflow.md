@@ -248,7 +248,7 @@ Boundary tasks share one **ECS task role** per target. Every **`zoa`** call on *
 | Laptop (Access)     | Access       | Invoker     | Invoker ARN session name                           |
 | Laptop (Exec)       | ECS/SSM APIs | Vended exec | Same human; one task ARN                           |
 | Boundary container  | API          | Task role   | [Identity bridge](../platform/identity-bridge.md)  |
-| Laptop (peer)       | Access       | Invoker     | Invoker ARN — `zoa approve` / `reject` (no bridge) |
+| Laptop (peer)       | Access       | Invoker     | Invoker ARN — `zoa breakglass approve|reject` or `zoa action approve|reject` (no bridge) |
 
 Full design: [Identity bridge](../platform/identity-bridge.md) (TA + break-glass + API audit). Control-plane split: [Boundary architecture](../boundary/architecture.md).
 
@@ -330,15 +330,15 @@ zoa breakglass catalog --scope kube
 zoa breakglass describe kube_write
 zoa breakglass request kube_write --reason ROSAENG-1234
 zoa breakglass get <request-id> --wait
-# Today: auto-approve → stderr ✓ active, stdout APPROVAL approved. With peer approval later: same wait after laptop zoa approve.
+# Waits for approval=approved|rejected or request window expired (stderr ✓/✗). Does not activate.
 
-# 3) Activate in THIS boundary target (RC grant from RC session, MC grant from that MC)
+# 3) Laptop peer (while request still approval=pending)
+zoa breakglass approve <deployment>/<request-id>
+
+# 4) Activate in THIS boundary target (RC grant from RC session, MC grant from that MC)
 zoa breakglass activate <request-id>
 kubectl get pods -n kube-system
 # PS1 shows [BG: kube=… grant~… cred~…] — see break-glass/README.md
-
-# 4) Laptop peer approve only when profile approval is not none
-# zoa approve <deployment>/<request-id>
 
 # 5) Follow-up: ship a TA in pkg/actions — policy in break-glass/README.md
 ```

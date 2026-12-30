@@ -344,8 +344,7 @@ func TestStatus_IsTerminal(t *testing.T) {
 		terminal bool
 	}{
 		{StatusDispatched, false},
-		{StatusApproved, false},
-		{StatusPendingApproval, false},
+		{StatusPending, false},
 		{StatusSucceeded, true},
 		{StatusFailed, true},
 		{StatusTimedOut, true},

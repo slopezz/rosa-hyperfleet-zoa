@@ -318,8 +318,8 @@ func TestHandleListExecutions_WhenFiltersProvided_ItShouldPassFilterToStore(t *t
 	if f.Since == nil {
 		t.Error("expected since to be set")
 	}
-	if f.Limit != 10 {
-		t.Errorf("expected limit=10, got %d", f.Limit)
+	if execStore.capturedLimit != 10 {
+		t.Errorf("expected limit=10, got %d", execStore.capturedLimit)
 	}
 }
 

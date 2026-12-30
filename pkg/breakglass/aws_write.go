@@ -1,6 +1,9 @@
 package breakglass
 
-import "github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+import (
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
+)
 
 func init() {
 	register(&Definition{
@@ -9,11 +12,17 @@ func init() {
 			Scope:       ScopeAWS,
 			Type:        TypeWrite,
 			Description: "ReadOnlyAccess plus EC2 start/stop/reboot on RC and MC; RDS/ElastiCache reboot on RC only.",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Authorization: approval.PeerBGAuth{
+				Checks: approval.Checks{
+					Directory:  true,
+					Title:      true,
+					TitleLevel: approval.TitleLevelDefault,
+					RootChain:  true,
+					Country:    false,
+				},
+				RequestHours: 24,
+				GrantHours:   4,
+			}.Catalog(),
 			Capabilities: []string{
 				"Includes ReadOnlyAccess (aws_read)",
 				"EC2 start/stop/reboot on RC and MC",

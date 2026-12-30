@@ -2,84 +2,54 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/breakglass"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/store"
 )
 
-var (
-	errBreakglassNotPending     = errors.New("breakglass: not pending approval")
-	errBreakglassRequestExpired = errors.New("breakglass: request expired")
-	errBreakglassNoApprover     = errors.New("breakglass: missing approver")
-	errBreakglassSelfApprove    = errors.New("breakglass: self approval")
-	errBreakglassNoteRequired   = errors.New("breakglass: note required")
-)
-
-// ApproveBreakglassRequest transitions pending → active with grant expiry (approval=approved).
-func ApproveBreakglassRequest(ctx context.Context, bgStore store.BreakglassStore, req *store.BreakglassRequest, approver, note string) error {
-	if req.Status != store.StatusPending {
-		return errBreakglassNotPending
+// ApproveBreakglassRequest transitions approval to approved; lifecycle stays pending until activate.
+func ApproveBreakglassRequest(ctx context.Context, eng *approval.Engine, bgStore store.BreakglassStore, req *store.BreakglassRequest, reviewer string) error {
+	def, ok := breakglass.Get(req.Profile)
+	if !ok {
+		return fmt.Errorf("break-glass profile %q not found", req.Profile)
 	}
-	if req.RequestExpiresAt != "" {
-		exp, err := time.Parse(time.RFC3339Nano, req.RequestExpiresAt)
-		if err == nil && time.Now().After(exp) {
-			return errBreakglassRequestExpired
-		}
+	peer, grantHours, err := breakglassPeerPolicy(def, eng.Settings)
+	if err != nil {
+		return err
 	}
-	if approver == "" {
-		return errBreakglassNoApprover
-	}
-	if req.Operator != "" && req.Operator == approver {
-		return errBreakglassSelfApprove
-	}
-	def, _ := breakglass.Get(req.Profile)
-	if def != nil && def.Metadata.Authorization.RequireDecisionNote && note == "" && approver != BreakglassAutoApprover {
-		return errBreakglassNoteRequired
-	}
-	grantHours := 4
-	if def != nil && def.Metadata.Authorization.DefaultGrantHours > 0 {
-		grantHours = def.Metadata.Authorization.DefaultGrantHours
-	}
-	now := time.Now()
-	grantExpires := now.Add(time.Duration(grantHours) * time.Hour)
-	updates := map[string]interface{}{
-		"approval":       store.WorkflowApprovalApproved,
-		"grantExpiresAt": grantExpires.Format(time.RFC3339Nano),
-		"decisionNote":   note,
-	}
-	if approver != BreakglassAutoApprover {
-		decidedAt := now.Format(time.RFC3339Nano)
-		updates["decidedBy"] = approver
-		updates["decidedAt"] = decidedAt
-	}
-	return bgStore.Transition(ctx, req.RequestID, req.Status, store.StatusActive, updates)
+	return eng.ApproveBreakglass(ctx, bgStore, req, reviewer, peer, grantHours)
 }
 
-// RejectBreakglassRequest transitions pending → denied (approval=rejected).
-func RejectBreakglassRequest(ctx context.Context, bgStore store.BreakglassStore, req *store.BreakglassRequest, approver, note string) error {
-	if req.Status != store.StatusPending {
-		return errBreakglassNotPending
+// RejectBreakglassRequest transitions approval=rejected and status=rejected.
+func RejectBreakglassRequest(ctx context.Context, eng *approval.Engine, bgStore store.BreakglassStore, req *store.BreakglassRequest, reviewer string) error {
+	def, ok := breakglass.Get(req.Profile)
+	if !ok {
+		return fmt.Errorf("break-glass profile %q not found", req.Profile)
 	}
-	if approver == "" {
-		return errBreakglassNoApprover
+	peer, _, err := breakglassPeerPolicy(def, eng.Settings)
+	if err != nil {
+		return err
 	}
-	def, _ := breakglass.Get(req.Profile)
-	if def != nil && def.Metadata.Authorization.RequireDecisionNote && note == "" {
-		return errBreakglassNoteRequired
+	return eng.RejectBreakglass(ctx, bgStore, req, reviewer, peer)
+}
+
+func breakglassPeerPolicy(def *breakglass.Definition, settings approval.Settings) (approval.PeerSpec, int, error) {
+	ca, err := approval.ParseCatalogApproval(def.Metadata.Authorization.Approval)
+	if err != nil {
+		return approval.PeerSpec{}, 0, err
 	}
-	now := time.Now()
-	decidedAt := now.Format(time.RFC3339Nano)
-	updates := map[string]interface{}{
-		"approval":     store.WorkflowApprovalRejected,
-		"decidedBy":    approver,
-		"decidedAt":    decidedAt,
-		"decisionNote": note,
+	if !ca.RequiresPeer {
+		return approval.PeerSpec{}, 0, fmt.Errorf("profile %q is not configured for peer approval", def.Metadata.Name)
 	}
-	return bgStore.Transition(ctx, req.RequestID, req.Status, store.StatusDenied, updates)
+	grantHours := def.Metadata.Authorization.GrantHours
+	if grantHours <= 0 {
+		return approval.PeerSpec{}, 0, fmt.Errorf("profile %q: authorization.grant_hours required", def.Metadata.Name)
+	}
+	return approval.ResolvePeerPolicy(ca.Checks, settings), grantHours, nil
 }
 
 func breakglassGrantStillValid(req *store.BreakglassRequest) bool {
@@ -147,21 +117,4 @@ func writeBreakglassGrantAlreadyActive(w http.ResponseWriter, existing *store.Br
 		"request_id":       id,
 		"grant_expires_at": existing.GrantExpiresAt,
 	})
-}
-
-func writeBreakglassDecisionError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, errBreakglassNotPending):
-		writeError(w, http.StatusConflict, "invalid_status", "request is not pending")
-	case errors.Is(err, errBreakglassRequestExpired):
-		writeError(w, http.StatusGone, "request_expired", "pending request expired")
-	case errors.Is(err, errBreakglassNoApprover):
-		writeError(w, http.StatusUnauthorized, "unauthorized", "could not resolve approver identity")
-	case errors.Is(err, errBreakglassSelfApprove):
-		writeError(w, http.StatusForbidden, "self_approval", "requester cannot approve own request")
-	case errors.Is(err, errBreakglassNoteRequired):
-		writeError(w, http.StatusBadRequest, "note_required", "decision note is required for this scope")
-	default:
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to update break-glass request")
-	}
 }

@@ -741,7 +741,7 @@ func TestAccessHandler_WhenSessionListMineWithOperatorParam_ItShouldReturn400(t 
 func TestAccessHandler_WhenApproveUnknownID_ItShouldReturn404(t *testing.T) {
 	h := testAccessHandler(&mockSessionStoreAccess{}, &mockTargetStoreAccess{})
 
-	rr := doAccessRequest(h, "POST", "/api/v0/approve/req-123", nil, accessHeaders())
+	rr := doAccessRequest(h, "POST", "/api/v0/breakglass/requests/req-123/approve", nil, accessHeaders())
 
 	if rr.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d: %s", rr.Code, rr.Body.String())

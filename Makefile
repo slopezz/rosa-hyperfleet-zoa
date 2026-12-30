@@ -1,5 +1,5 @@
 .PHONY: all build dist print-version clean install test test-shell test-e2e test-e2e-smoke \
-       test-e2e-zoa test-e2e-zoa-smoke test-e2e-monitoring \
+       test-e2e-zoa test-e2e-zoa-smoke test-e2e-monitoring rego-test \
        fmt fmt-check vet lint verify tidy verify-mod \
        image-lambda image-runner image-boundary \
        image-push-lambda image-push-runner image-push-boundary images-push \
@@ -34,7 +34,7 @@ $(GOLANGCI_LINT): $(TOOLS_DIR)/go.mod
 $(GINKGO): $(TOOLS_DIR)/go.mod
 	cd $(TOOLS_DIR); go build -tags=tools -o $(abspath $(TOOLS_BIN_DIR))/ginkgo github.com/onsi/ginkgo/v2/ginkgo
 
-VERSION     = 0.6.3
+VERSION     = 0.7.0
 VERSION_PKG = github.com/openshift-online/rosa-seaplane-zoa/internal/version
 VERSION_LDFLAGS = -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).GitCommit=$(GIT_COMMIT) -X $(VERSION_PKG).BuildDate=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS         = -ldflags "$(VERSION_LDFLAGS)"
@@ -92,7 +92,7 @@ verify-mod: tidy
 # Test
 # =============================================================================
 
-test:
+test: rego-test
 	@go test -race -coverprofile=coverage.out ./...
 
 # Boundary shell scripts (bats-core). CI: install bats-core (e.g. dnf install bats) and run this target.
@@ -196,7 +196,18 @@ vet:
 lint: $(GOLANGCI_LINT)
 	@$(GOLANGCI_LINT) run --timeout=15m ./...
 
-verify: fmt-check vet lint
+OPA := $(abspath $(TOOLS_BIN_DIR)/opa)
+OPA_VERSION ?= v1.23.3
+
+$(OPA):
+	@mkdir -p $(TOOLS_BIN_DIR)
+	@curl -fsSL -o $@ "https://openpolicyagent.org/downloads/$(OPA_VERSION)/opa_linux_amd64_static"
+	@chmod +x $@
+
+rego-test: $(OPA)
+	@$(OPA) test ./pkg/approval/rego/ -v --threshold 1.0
+
+verify: fmt-check vet lint rego-test
 
 # =============================================================================
 # Container Images

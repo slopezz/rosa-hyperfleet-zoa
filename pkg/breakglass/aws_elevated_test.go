@@ -11,8 +11,8 @@ func TestAwsElevatedScope_WhenRegistered_ItShouldMatchCatalogContract(t *testing
 	if meta.Scope != ScopeAWS || meta.Type != TypeElevated {
 		t.Fatalf("unexpected scope/type: %s %s", meta.Scope, meta.Type)
 	}
-	if meta.Authorization.DefaultGrantHours > 2 {
-		t.Fatalf("elevated grant hours must be <= 2, got %d", meta.Authorization.DefaultGrantHours)
+	if meta.Authorization.GrantHours > 2 {
+		t.Fatalf("elevated grant hours must be <= 2, got %d", meta.Authorization.GrantHours)
 	}
 	if err := ValidateProfile(def); err != nil {
 		t.Fatal(err)

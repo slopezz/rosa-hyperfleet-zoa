@@ -3,7 +3,10 @@
 // Verbs: kube_rbac.go only. APIGroups and resources are explicit in this file.
 package breakglass
 
-import "github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+import (
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
+)
 
 func init() {
 	register(&Definition{
@@ -16,11 +19,17 @@ func init() {
 				"Cluster-wide get/list/watch (same coverage as kube_read)",
 				"Apps controllers: create/patch/update (no delete); full mutate on pods, configmaps, jobs",
 			},
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Authorization: approval.PeerBGAuth{
+				Checks: approval.Checks{
+					Directory:  true,
+					Title:      true,
+					TitleLevel: approval.TitleLevelDefault,
+					RootChain:  true,
+					Country:    false,
+				},
+				RequestHours: 24,
+				GrantHours:   4,
+			}.Catalog(),
 			Restrictions: []string{
 				"No secrets, pods/exec, RBAC bind writes, or platform CR mutate (use kube_elevated)",
 			},

@@ -62,9 +62,10 @@ var _ = Describe("zoa action run describe_eks_cluster", func() {
 				}, "30s", "2s").Should(BeTrue(),
 					"describe_eks_cluster should succeed for at least one listed cluster (override with E2E_EKS_CLUSTER_NAME)")
 
-				Expect(detail["name"]).To(Equal(name))
-				Expect(detail["status"]).NotTo(BeEmpty())
-				Expect(detail["status"]).To(BeElementOf(
+				Expect(outputFieldString(detail, "name", "Name")).To(Equal(name))
+				status := outputFieldString(detail, "status", "Status")
+				Expect(status).NotTo(BeEmpty())
+				Expect(status).To(BeElementOf(
 					"CREATING", "ACTIVE", "DELETING", "FAILED", "UPDATING", "PENDING",
 				))
 			})

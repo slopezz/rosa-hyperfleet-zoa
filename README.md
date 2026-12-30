@@ -65,12 +65,12 @@ ZOA is built on three operational pillars. The boundary is always the entry poin
 
 | Component                  | Scope                                                                                                                                                                                                          | On failure                                                                                                                                                                                                                                     |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Lambda**                 | **Central (RC account):** Access — sessions, targets, `RunTask`. **Per target VPC:** API — sync `zoa action run`; Worker — reconciler, GC, reaper, async dispatch (same `zoa-lambda` image, different `HANDLER_MODE`) | **Central:** cannot start/join/list sessions or resolve targets from the laptop; running boundary tasks may still `zoa action run` if that VPC's API is up. **Per VPC:** that cluster's TAs and scheduled worker work stop; other clusters unaffected |
+| **Lambda**                 | **Central (RC account):** Access — sessions, targets, `RunTask`. **Per target VPC:** API — `zoa action run` (create + dispatch); Worker — reconciler, GC, reaper (same image, `HANDLER_MODE`) | **Central:** cannot start/join/list sessions or resolve targets from the laptop; running boundary tasks may still `zoa action run` if that VPC's API is up. **Per VPC:** that cluster's TAs and scheduled worker work stop; other clusters unaffected |
 | **ECS Fargate (boundary)** | Per target VPC                                                                                                                                                                                                 | Cannot start or attach to a new session; in-flight Exec may disconnect; task keeps running until reaper or `session terminate`                                                                                                                 |
 | **DynamoDB**               | Regional (sessions, executions, audit)                                                                                                                                                                         | Cannot record sessions or dispatch TAs; identity bridge unavailable                                                                                                                                                                            |
 | **EKS API server**         | Per cluster                                                                                                                                                                                                    | TA fails; API returns error + execution logs inline                                                                                                                                                                                            |
 
-**Sync (auto-approved) — the common case:**
+**Sync (`approval: none` or post-approve dispatch) — typical path:**
 
 Output is returned **inline in the HTTP response**. S3 archival happens best-effort for long-term retention — if S3 is down, the operator still gets output immediately.
 
@@ -79,7 +79,7 @@ Output is returned **inline in the HTTP response**. S3 archival happens best-eff
 | Component             | Required by                                             | On failure                                                            |
 | --------------------- | ------------------------------------------------------- | --------------------------------------------------------------------- |
 | S3 + KMS              | Async (runner uploads output)                           | Execution marked failed                                               |
-| EventBridge Scheduler | Async + manual-approval (triggers reconciler/GC/reaper) | Worker Lambda not invoked; approved TAs stuck; session reaper delayed |
+| EventBridge Scheduler | Async Job poll + peer-window expiry (triggers reconciler/GC/reaper) | Worker not invoked; async rows stall; peer windows not expired; reaper delayed |
 
 Composite sync availability: **~99.95%** (~22 min/month downtime budget, bottlenecked by Lambda + EKS in the target VPC). Session start additionally depends on **Lambda (Access)** and **ECS**. See [storage](docs/platform/storage.md) for sessions and the reaper.
 
@@ -94,7 +94,7 @@ ZOA uses **three Lambda deployments** from one image (`HANDLER_MODE`) plus **on-
 | **Boundary**     | Same VPC as the session target        | Operator shell; `zoa action run` → API Lambda in that VPC         |
 
 - **API Lambda** — Function URL, IAM auth, `RESPONSE_STREAM`. Serves the boundary task's `zoa` client; sync TAs run in-process.
-- **Worker Lambda** — EventBridge (1m reconciler, 5m GC, 5m boundary reaper); async TA via self-invoke + `zoa-runner` Jobs.
+- **Worker Lambda** — EventBridge (1m reconciler, 5m GC, 5m boundary reaper); polls async `zoa-runner` Jobs after API dispatch. Peer TA dispatch is **`zoa action run <uuid>`** on the API only (never Worker).
 - **Access Lambda** — Function URL, IAM auth; laptop `zoa session` / `zoa targets` (deployments via Central SSM).
 
 Separate functions because timeout, concurrency, and streaming vs buffered invoke differ per role.
@@ -182,7 +182,7 @@ For per-mode dispatch, ephemeral K8s RBAC/Jobs, and output paths, see [Trusted A
 
 ### Break-glass profiles
 
-Every **`zoa breakglass request`** requires **`--reason`** and runs through the shared [approval workflow](docs/platform/approval-workflow.md) (shipped profiles use **`approval: none`** today). After **`activate`**, credentials are **time-boxed** (elevated profiles default to a **1h** grant; read/write use longer catalog TTLs). **AWS** profiles assume a scoped IAM role via STS in the session account; **kube** profiles get ephemeral per-grant RBAC. Data-plane use is visible in **EKS audit logs** and **CloudTrail**, correlated as **`zoa-bg-<request-id>`** ([evidence](docs/break-glass/evidence.md)).
+Every **`zoa breakglass request`** requires **`--reason`** and **peer approval** before **`activate`** ([approval workflow](docs/platform/approval-workflow.md)). After **`activate`**, credentials are **time-boxed** (elevated profiles default to a **1h** grant; read/write use longer catalog TTLs). **AWS** profiles assume a scoped IAM role via STS in the session account; **kube** profiles get ephemeral per-grant RBAC. Data-plane use is visible in **EKS audit logs** and **CloudTrail**, correlated as **`zoa-bg-<request-id>`** ([evidence](docs/break-glass/evidence.md)).
 
 | Profile             | Scope | Type     | Credential after `activate`                                 |
 | ------------------- | ----- | -------- | ----------------------------------------------------------- |

@@ -64,17 +64,17 @@ func validateProfileMetadata(meta ProfileMetadata) error {
 
 func validateAuthorization(meta ProfileMetadata) error {
 	auth := meta.Authorization
-	if auth.Approval == "" {
+	if len(auth.Approval) == 0 {
 		return fmt.Errorf("profile %s: authorization.approval required", meta.Name)
 	}
-	if auth.DefaultGrantHours <= 0 {
-		return fmt.Errorf("profile %s: default_grant_hours must be > 0", meta.Name)
+	if auth.GrantHours <= 0 {
+		return fmt.Errorf("profile %s: grant_hours must be > 0", meta.Name)
 	}
-	if auth.DefaultRequestHours <= 0 {
-		return fmt.Errorf("profile %s: default_request_hours must be > 0", meta.Name)
+	if auth.RequestHours <= 0 {
+		return fmt.Errorf("profile %s: request_hours must be > 0", meta.Name)
 	}
-	if meta.Type == TypeElevated && auth.DefaultGrantHours > 2 {
-		return fmt.Errorf("profile %s: elevated default_grant_hours must be <= 2", meta.Name)
+	if meta.Type == TypeElevated && auth.GrantHours > 2 {
+		return fmt.Errorf("profile %s: elevated grant_hours must be <= 2", meta.Name)
 	}
 	return nil
 }

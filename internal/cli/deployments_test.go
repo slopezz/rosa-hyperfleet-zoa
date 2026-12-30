@@ -20,7 +20,8 @@ func TestParseSSMDeploymentParameters_WhenValidJSON_ItShouldDecodeDeployments(t 
 				"access_url": "https://example.lambda-url.us-east-1.on.aws",
 				"invoker_role_arn": "arn:aws:iam::123:role/invoker",
 				"region": "us-east-1",
-				"account_id": "123"
+				"account_id": "123",
+				"environment": "integration"
 			}`),
 		},
 	}
@@ -37,6 +38,22 @@ func TestParseSSMDeploymentParameters_WhenValidJSON_ItShouldDecodeDeployments(t 
 	}
 	if deployments[0].AccessURL == "" {
 		t.Error("expected access_url to be set")
+	}
+	if deployments[0].Environment != "integration" {
+		t.Errorf("environment = %q, want integration", deployments[0].Environment)
+	}
+}
+
+func TestParseSSMDeploymentParameters_WhenEnvironmentSet_ItShouldAppearInJSONShape(t *testing.T) {
+	params := []ssmtypes.Parameter{
+		{
+			Name:  aws.String("/zoa/deployments/us-east-1"),
+			Value: aws.String(`{"deployment_name":"us-east-1","environment":"stage"}`),
+		},
+	}
+	deployments, err := parseSSMDeploymentParameters(params)
+	if err != nil || len(deployments) != 1 || deployments[0].Environment != "stage" {
+		t.Fatalf("parse: err=%v deployments=%+v", err, deployments)
 	}
 }
 
@@ -71,7 +88,7 @@ func TestPrintDeploymentsTable_WhenDefault_ItShouldIncludeAccessURLAndInvoker(t 
 		t.Fatalf("printDeploymentsTable: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{"ACCESS URL", "INVOKER ROLE", url, role, "us-east-1-eph"} {
+	for _, want := range []string{"ENVIRONMENT", "ACCESS URL", "INVOKER ROLE", url, role, "us-east-1-eph"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected default output to contain %q, got:\n%s", want, out)
 		}

@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -26,12 +27,14 @@ type rolloutRestart struct{}
 
 func (r *rolloutRestart) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:                 "rollout_restart",
-		Scope:                ScopeKube,
-		Type:                 TypeWrite,
-		ExecutionMode:        ExecutionModeSync,
-		Description:          "Restart a workload by patching the pod template annotation, equivalent to kubectl rollout restart. Supports deployments, daemonsets, and statefulsets.",
-		Authorization:        AuthorizationConfig{Approval: "none"},
+		Name:          "rollout_restart",
+		Scope:         ScopeKube,
+		Type:          TypeWrite,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "Restart a workload by patching the pod template annotation, equivalent to kubectl rollout restart. Supports deployments, daemonsets, and statefulsets.",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:          []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds:       180,
 		WriteCooldownSeconds: 300,

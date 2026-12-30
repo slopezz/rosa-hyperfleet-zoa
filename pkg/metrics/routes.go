@@ -32,10 +32,10 @@ func NormalizeRoute(method, path string) string {
 		return method + " /api/v0/sessions/join/{id}"
 	case strings.HasPrefix(path, "/api/v0/sessions/exec-attached/"):
 		return method + " /api/v0/sessions/exec-attached/{id}"
-	case strings.HasPrefix(path, "/api/v0/approve/"):
-		return method + " /api/v0/approve/{id}"
-	case strings.HasPrefix(path, "/api/v0/reject/"):
-		return method + " /api/v0/reject/{id}"
+	case strings.HasPrefix(path, "/api/v0/breakglass/requests/") && strings.HasSuffix(path, "/approve"):
+		return method + " /api/v0/breakglass/requests/{id}/approve"
+	case strings.HasPrefix(path, "/api/v0/breakglass/requests/") && strings.HasSuffix(path, "/reject"):
+		return method + " /api/v0/breakglass/requests/{id}/reject"
 	case path == "/api/v0/trusted-actions":
 		return method + " /api/v0/trusted-actions"
 	case path == "/api/v0/audit":
@@ -63,8 +63,13 @@ func NormalizeRoute(method, path string) string {
 		if len(parts) == 1 {
 			return method + " /api/v0/trusted-actions/runs/{id}"
 		}
-		if len(parts) == 2 && (parts[1] == "output" || parts[1] == "logs") {
-			return method + " /api/v0/trusted-actions/runs/{id}/" + parts[1]
+		if len(parts) == 2 {
+			switch parts[1] {
+			case "output", "logs":
+				return method + " /api/v0/trusted-actions/runs/{id}/" + parts[1]
+			case "approve", "reject", "dispatch":
+				return method + " /api/v0/trusted-actions/runs/{id}/" + parts[1]
+			}
 		}
 	case strings.HasPrefix(path, "/api/v0/trusted-actions/") && strings.HasSuffix(path, "/run"):
 		action := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v0/trusted-actions/"), "/run")

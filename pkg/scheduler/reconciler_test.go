@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -138,16 +137,6 @@ func (m *mockExecutionStore) QueryTerminalByTarget(_ context.Context, target str
 	return result, nil
 }
 
-type mockLambdaClient struct {
-	invocations []lambda.InvokeInput
-	err         error
-}
-
-func (m *mockLambdaClient) Invoke(_ context.Context, params *lambda.InvokeInput, _ ...func(*lambda.Options)) (*lambda.InvokeOutput, error) {
-	m.invocations = append(m.invocations, *params)
-	return &lambda.InvokeOutput{StatusCode: 202}, m.err
-}
-
 func noopLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
@@ -168,148 +157,6 @@ func testConfig() *config.Config {
 
 // --- Tests ---
 
-func TestDispatchApproved_WhenApprovedExecutionsExist_ItShouldSelfInvokeWorkerLambda(t *testing.T) {
-	execStore := &mockExecutionStore{
-		executions: []*store.Execution{
-			{ID: "exec-001", Action: "delete-pod", Status: store.StatusApproved, TargetCluster: "test-cluster"},
-			{ID: "exec-002", Action: "get-resource", Status: store.StatusApproved, TargetCluster: "test-cluster"},
-		},
-	}
-	lambdaClient := &mockLambdaClient{}
-	cfg := testConfig()
-
-	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, lambdaClient, nil, cfg, noopLogger())
-
-	err := r.dispatchApproved(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(lambdaClient.invocations) != 2 {
-		t.Fatalf("expected 2 invocations, got %d", len(lambdaClient.invocations))
-	}
-	if *lambdaClient.invocations[0].FunctionName != "zoa-test-worker" {
-		t.Errorf("wrong function name: %s", *lambdaClient.invocations[0].FunctionName)
-	}
-
-	// Verify transitions: approved → dispatched
-	if len(execStore.transitions) != 2 {
-		t.Fatalf("expected 2 transitions, got %d", len(execStore.transitions))
-	}
-	for _, tr := range execStore.transitions {
-		if tr.From != store.StatusApproved || tr.To != store.StatusDispatched {
-			t.Errorf("wrong transition: %s → %s", tr.From, tr.To)
-		}
-	}
-}
-
-func TestDispatchApproved_WhenNoApprovedExecutions_ItShouldDoNothing(t *testing.T) {
-	execStore := &mockExecutionStore{
-		executions: []*store.Execution{
-			{ID: "exec-001", Status: store.StatusDispatched, TargetCluster: "test-cluster"},
-		},
-	}
-	lambdaClient := &mockLambdaClient{}
-	cfg := testConfig()
-
-	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, lambdaClient, nil, cfg, noopLogger())
-
-	err := r.dispatchApproved(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(lambdaClient.invocations) != 0 {
-		t.Errorf("expected 0 invocations, got %d", len(lambdaClient.invocations))
-	}
-}
-
-func TestDispatchApproved_WhenBatchLimitReached_ItShouldStopProcessing(t *testing.T) {
-	executions := make([]*store.Execution, 50)
-	for i := range 50 {
-		executions[i] = &store.Execution{
-			ID:            fmt.Sprintf("exec-%03d", i),
-			Action:        "get-resource",
-			Status:        store.StatusApproved,
-			TargetCluster: "test-cluster",
-		}
-	}
-
-	execStore := &mockExecutionStore{executions: executions}
-	lambdaClient := &mockLambdaClient{}
-	cfg := testConfig()
-	cfg.MaxBatchPerTick = 5
-
-	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, lambdaClient, nil, cfg, noopLogger())
-
-	err := r.dispatchApproved(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(lambdaClient.invocations) != 5 {
-		t.Errorf("expected 5 invocations (batch limit), got %d", len(lambdaClient.invocations))
-	}
-}
-
-func TestDispatchApproved_WhenInvokeFails_ItShouldRollBackToApproved(t *testing.T) {
-	execStore := &mockExecutionStore{
-		executions: []*store.Execution{
-			{ID: "exec-001", Action: "delete-pod", Status: store.StatusApproved, TargetCluster: "test-cluster"},
-		},
-	}
-	lambdaClient := &mockLambdaClient{err: fmt.Errorf("lambda invoke error")}
-	cfg := testConfig()
-
-	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, lambdaClient, nil, cfg, noopLogger())
-
-	err := r.dispatchApproved(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// Should have 2 transitions: approved→dispatched (claim) then dispatched→approved (rollback)
-	if len(execStore.transitions) != 2 {
-		t.Fatalf("expected 2 transitions (claim + rollback), got %d", len(execStore.transitions))
-	}
-	if execStore.transitions[0].From != store.StatusApproved || execStore.transitions[0].To != store.StatusDispatched {
-		t.Errorf("first transition should be approved→dispatched, got %s→%s", execStore.transitions[0].From, execStore.transitions[0].To)
-	}
-	if execStore.transitions[1].From != store.StatusDispatched || execStore.transitions[1].To != store.StatusApproved {
-		t.Errorf("second transition should be dispatched→approved (rollback), got %s→%s", execStore.transitions[1].From, execStore.transitions[1].To)
-	}
-}
-
-func TestDispatchApproved_WhenContextCancelled_ItShouldStopEarly(t *testing.T) {
-	execStore := &mockExecutionStore{
-		executions: []*store.Execution{
-			{ID: "exec-001", Action: "delete-pod", Status: store.StatusApproved, TargetCluster: "test-cluster"},
-			{ID: "exec-002", Action: "delete-pod", Status: store.StatusApproved, TargetCluster: "test-cluster"},
-		},
-	}
-	lambdaClient := &mockLambdaClient{}
-	cfg := testConfig()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // Immediately cancelled
-
-	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, lambdaClient, nil, cfg, noopLogger())
-
-	err := r.dispatchApproved(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(lambdaClient.invocations) != 0 {
-		t.Errorf("expected 0 invocations when context cancelled, got %d", len(lambdaClient.invocations))
-	}
-}
-
 func TestTimeoutDispatched_WhenExecutionExceedsTimeout_ItShouldMarkTimedOut(t *testing.T) {
 	oldTime := time.Now().Add(-10 * time.Minute).Format(time.RFC3339Nano)
 	execStore := &mockExecutionStore{
@@ -327,7 +174,7 @@ func TestTimeoutDispatched_WhenExecutionExceedsTimeout_ItShouldMarkTimedOut(t *t
 	cfg := testConfig()
 
 	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, nil, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, cfg, noopLogger())
 
 	err := r.timeoutDispatched(context.Background())
 	if err != nil {
@@ -359,7 +206,7 @@ func TestTimeoutDispatched_WhenExecutionWithinTimeout_ItShouldNotTransition(t *t
 	cfg := testConfig()
 
 	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, nil, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, cfg, noopLogger())
 
 	err := r.timeoutDispatched(context.Background())
 	if err != nil {
@@ -406,7 +253,7 @@ func TestPollAsyncJobs_WhenJobCompleted_ItShouldTransitionToSucceeded(t *testing
 	}
 	_, _ = kubeClient.BatchV1().Jobs(cfg.JobsNamespace).Create(ctx, job, metav1.CreateOptions{})
 
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, nil, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, cfg, noopLogger())
 
 	err := r.pollAsyncJobs(ctx)
 	if err != nil {
@@ -455,7 +302,7 @@ func TestPollAsyncJobs_WhenJobFailed_ItShouldTransitionToFailed(t *testing.T) {
 	}
 	_, _ = kubeClient.BatchV1().Jobs(cfg.JobsNamespace).Create(ctx, job, metav1.CreateOptions{})
 
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, nil, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, cfg, noopLogger())
 
 	err := r.pollAsyncJobs(ctx)
 	if err != nil {
@@ -503,7 +350,7 @@ func TestPollAsyncJobs_WhenJobStillRunning_ItShouldNotTransition(t *testing.T) {
 	}
 	_, _ = kubeClient.BatchV1().Jobs(cfg.JobsNamespace).Create(ctx, job, metav1.CreateOptions{})
 
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, nil, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, cfg, noopLogger())
 
 	err := r.pollAsyncJobs(ctx)
 	if err != nil {
@@ -534,7 +381,7 @@ func TestTimeoutDispatched_WhenAsyncWithinOverhead_ItShouldNotTimeout(t *testing
 	}
 	cfg := testConfig()
 	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, nil, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, cfg, noopLogger())
 
 	err := r.timeoutDispatched(context.Background())
 	if err != nil {
@@ -564,7 +411,7 @@ func TestTimeoutDispatched_WhenAsyncExceedsOverhead_ItShouldTimeout(t *testing.T
 	}
 	cfg := testConfig()
 	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, nil, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, cfg, noopLogger())
 
 	err := r.timeoutDispatched(context.Background())
 	if err != nil {
@@ -597,7 +444,7 @@ func TestTimeoutDispatched_WhenSyncExceedsTimeout_ItShouldNotAddOverhead(t *test
 	}
 	cfg := testConfig()
 	kubeClient := fake.NewSimpleClientset() //nolint:staticcheck // NewClientset requires generated apply configs
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, nil, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, cfg, noopLogger())
 
 	err := r.timeoutDispatched(context.Background())
 	if err != nil {
@@ -712,7 +559,7 @@ func TestPollAsyncJobs_WhenJobCompleted_ItShouldEnrichWithArtifactSizes(t *testi
 		ArtifactBucket: "test-bucket",
 	}, noopLogger())
 
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, exec, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, exec, cfg, noopLogger())
 
 	err := r.pollAsyncJobs(ctx)
 	if err != nil {
@@ -785,7 +632,7 @@ func TestPollAsyncJobs_WhenJobCompletedWithTarGz_ItShouldDetectFormat(t *testing
 		ArtifactBucket: "test-bucket",
 	}, noopLogger())
 
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, exec, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, exec, cfg, noopLogger())
 
 	err := r.pollAsyncJobs(ctx)
 	if err != nil {
@@ -804,7 +651,7 @@ func TestPollAsyncJobs_WhenJobCompletedWithTarGz_ItShouldDetectFormat(t *testing
 	}
 }
 
-func TestRun_WhenDispatchPhaseFails_ItShouldReturnError(t *testing.T) {
+func TestRun_WhenPollAsyncJobsPhaseFails_ItShouldReturnError(t *testing.T) {
 	execStore := &mockExecutionStore{
 		queryErr:     fmt.Errorf("dynamodb throttled"),
 		getResponses: map[string]*store.Execution{},
@@ -817,11 +664,11 @@ func TestRun_WhenDispatchPhaseFails_ItShouldReturnError(t *testing.T) {
 	_, _ = kubeClient.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{})
 
 	exec := executor.New(kubeClient, nil, nil, nil, executor.ExecutorConfig{}, noopLogger())
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, exec, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, exec, cfg, noopLogger())
 
 	err := r.Run(ctx)
 	if err == nil {
-		t.Fatal("expected error when dispatch phase fails")
+		t.Fatal("expected error when poll_async_jobs phase fails")
 	}
 	if !contains(err.Error(), "phase errors") {
 		t.Errorf("expected 'phase errors' in error message, got: %v", err)
@@ -841,7 +688,7 @@ func TestRun_WhenNoPhaseFails_ItShouldReturnNil(t *testing.T) {
 	_, _ = kubeClient.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{})
 
 	exec := executor.New(kubeClient, nil, nil, nil, executor.ExecutorConfig{}, noopLogger())
-	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, nil, exec, cfg, noopLogger())
+	r := NewReconciler(execStore, &mockBreakglassStore{}, kubeClient, exec, cfg, noopLogger())
 
 	err := r.Run(ctx)
 	if err != nil {

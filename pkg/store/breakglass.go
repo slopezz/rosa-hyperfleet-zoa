@@ -31,10 +31,9 @@ type BreakglassRequest struct {
 	RequestExpiresAt string            `json:"request_expires_at" dynamodbav:"requestExpiresAt"`
 	GrantExpiresAt   string            `json:"grant_expires_at,omitempty" dynamodbav:"grantExpiresAt,omitempty"`
 	ExpiredAt        string            `json:"expired_at,omitempty" dynamodbav:"expiredAt,omitempty"`
-	DecidedAt        string            `json:"decided_at,omitempty" dynamodbav:"decidedAt,omitempty"`
-	DecidedBy        string            `json:"decided_by,omitempty" dynamodbav:"decidedBy,omitempty"`
+	Reviewer         string            `json:"reviewer,omitempty" dynamodbav:"reviewer,omitempty"`
+	ReviewedAt       string            `json:"reviewed_at,omitempty" dynamodbav:"reviewedAt,omitempty"`
 	ActivateEvents   []ActivateEvent   `json:"activate_events,omitempty" dynamodbav:"activateEvents,omitempty"`
-	DecisionNote     string            `json:"decision_note,omitempty" dynamodbav:"decisionNote,omitempty"`
 	Cleaned          bool              `json:"cleaned" dynamodbav:"cleaned"`
 	CleanedAt        string            `json:"cleaned_at,omitempty" dynamodbav:"cleanedAt,omitempty"`
 	TargetStatusKey  string            `json:"-" dynamodbav:"targetStatusKey,omitempty"`
@@ -52,16 +51,16 @@ type ActivateEvent struct {
 
 // BreakglassFilter filters list queries.
 type BreakglassFilter struct {
-	Operator     *string
-	Target       *string
-	Profile      *string
-	Status       *Status
-	Approval     *string // workflow approval column
-	DecidedBy    *string
-	Since        *time.Time // created_at window (date-bucket index)
-	DecidedSince *time.Time // post-filter on decided_at
-	Before       *time.Time
-	Limit        int
+	Operator      *string
+	Target        *string
+	Profile       *string
+	Status        *Status
+	Approval      *string // workflow approval column
+	Reviewer      *string
+	Since         *time.Time // created_at window (date-bucket index)
+	ReviewedSince *time.Time // post-filter on reviewed_at
+	Before        *time.Time
+	Limit         int
 }
 
 // BreakglassStore persists break-glass requests.
@@ -119,7 +118,7 @@ func (s *DynamoDBBreakglassStore) prepareForWrite(req *BreakglassRequest) error 
 			return fmt.Errorf("grantExpiresAt required for active")
 		}
 		req.TargetStatusKey = BreakglassTargetStatusKey(req.Status, req.GrantExpiresAt)
-	case StatusDenied, StatusExpired, StatusFailed:
+	case StatusRejected, StatusExpired, StatusFailed:
 		req.TargetStatusKey = BreakglassTargetStatusKey(req.Status, req.CreatedAt)
 	default:
 		req.TargetStatusKey = BreakglassTargetStatusKey(req.Status, req.CreatedAt)
@@ -179,7 +178,7 @@ func (s *DynamoDBBreakglassStore) Transition(ctx context.Context, requestID stri
 		update = update.Set(expression.Name("targetStatusKey"), expression.Value(BreakglassTargetStatusKey(to, suffix)))
 	} else if suffix, ok := stringAttrFromUpdates(updates, "requestExpiresAt"); ok && to == StatusPending {
 		update = update.Set(expression.Name("targetStatusKey"), expression.Value(BreakglassTargetStatusKey(to, suffix)))
-	} else if to == StatusDenied || to == StatusExpired || to == StatusFailed {
+	} else if to == StatusRejected || to == StatusExpired || to == StatusFailed {
 		update = update.Set(expression.Name("targetStatusKey"), expression.Value(BreakglassTargetStatusKey(to, time.Now().Format(time.RFC3339Nano))))
 	}
 	cond := expression.Name("status").Equal(expression.Value(string(from)))
@@ -297,8 +296,8 @@ func (s *DynamoDBBreakglassStore) ListByOperator(ctx context.Context, operator s
 			if filter.Approval != nil {
 				addFilter(expression.Name("approval").Equal(expression.Value(*filter.Approval)))
 			}
-			if filter.DecidedBy != nil {
-				addFilter(expression.Name("decidedBy").Equal(expression.Value(*filter.DecidedBy)))
+			if filter.Reviewer != nil {
+				addFilter(expression.Name("reviewer").Equal(expression.Value(*filter.Reviewer)))
 			}
 			if filter.Target != nil && *filter.Target != "" {
 				addFilter(expression.Name("targetCluster").Equal(expression.Value(*filter.Target)))
@@ -345,7 +344,7 @@ func filterBreakglassItems(items []*BreakglassRequest, filter *BreakglassFilter)
 		if filter.Approval != nil && item.Approval != *filter.Approval {
 			continue
 		}
-		if filter.DecidedBy != nil && item.DecidedBy != *filter.DecidedBy {
+		if filter.Reviewer != nil && item.Reviewer != *filter.Reviewer {
 			continue
 		}
 		if filter.Target != nil && *filter.Target != "" && item.TargetCluster != *filter.Target {
@@ -359,12 +358,12 @@ func filterBreakglassItems(items []*BreakglassRequest, filter *BreakglassFilter)
 				continue
 			}
 		}
-		if filter.DecidedSince != nil {
-			if item.DecidedAt == "" {
+		if filter.ReviewedSince != nil {
+			if item.ReviewedAt == "" {
 				continue
 			}
-			t, err := time.Parse(time.RFC3339Nano, item.DecidedAt)
-			if err != nil || t.Before(*filter.DecidedSince) {
+			t, err := time.Parse(time.RFC3339Nano, item.ReviewedAt)
+			if err != nil || t.Before(*filter.ReviewedSince) {
 				continue
 			}
 		}

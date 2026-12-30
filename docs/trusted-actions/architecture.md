@@ -8,7 +8,7 @@
 | -------------- | -------------------------------------------------------------- |
 | **Boundary**   | Operator runs `zoa action run` with ECS task role → API Lambda |
 | **API Lambda** | Validates, records execution + audit, drives `pkg/executor`    |
-| **Worker**     | Async Job polling, reconciler, GC, approval dispatch (planned) |
+| **Worker**     | Poll async Jobs (`status=dispatched`), timeout, peer/dispatch **window expire**, GC — never starts TA runs after approve |
 | **EKS / AWS**  | Scoped credentials per execution (`zoa-exec-<id>`)             |
 
 End-to-end operator path: [Operator workflow](../guides/operator-workflow.md). Shared runtime: [Lambda model](../platform/lambda-model.md).
@@ -34,7 +34,7 @@ Authoring new actions: [authoring.md](authoring.md).
 
 ## Approval
 
-TA and break-glass share peer-approval HTTP patterns when catalog metadata requires it. Shipped TAs and profiles use **`approval: none`** today. Design: [approval workflow](../platform/approval-workflow.md).
+TA and break-glass share peer-approval when catalog metadata requires it (`reboot_rds_instance` + break-glass profiles are peer; most other TAs use **`approval: none`**). Approve does **not** run the TA; the operator dispatches with **`zoa action run <uuid>`** on the API. Design: [approval workflow](../platform/approval-workflow.md).
 
 ## Related
 

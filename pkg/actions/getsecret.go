@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,12 +30,14 @@ type getSecretAction struct{}
 
 func (a *getSecretAction) Metadata() ActionMetadata {
 	return ActionMetadata{
-		Name:           "get_secret",
-		Scope:          ScopeKube,
-		Type:           TypeRead,
-		ExecutionMode:  ExecutionModeSync,
-		Description:    "Get Kubernetes secrets with HCP namespace protection. Shows secret metadata and data keys by default; use verbose for base64 values.",
-		Authorization:  AuthorizationConfig{Approval: "none"},
+		Name:          "get_secret",
+		Scope:         ScopeKube,
+		Type:          TypeRead,
+		ExecutionMode: ExecutionModeSync,
+		Description:   "Get Kubernetes secrets with HCP namespace protection. Shows secret metadata and data keys by default; use verbose for base64 values.",
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
 		TargetTypes:    []string{TargetTypeRC, TargetTypeMC},
 		TimeoutSeconds: 60,
 		Examples: []string{

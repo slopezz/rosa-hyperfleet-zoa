@@ -13,7 +13,6 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	awslambda "github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -73,11 +72,16 @@ func main() {
 	if cfg.IsAccessMode() {
 		dynamoClient := dynamodb.NewFromConfig(awsCfg)
 		ssmClient := ssm.NewFromConfig(awsCfg)
+		s3Client := s3.NewFromConfig(awsCfg)
 		ecsClient := awsecs.New(awsCfg)
 		sessionStore := store.NewSessionStore(dynamoClient, cfg.SessionsTable, cfg.DynamoDBTTLDays)
 		targetStore := store.NewTargetStore(ssmClient, cfg.TargetsSSMPrefix)
 		auditStore := store.NewAuditStore(dynamoClient, cfg.AuditTable, cfg.DynamoDBTTLDays)
 		breakglassStore := store.NewBreakglassStore(dynamoClient, cfg.BreakglassTable, cfg.DynamoDBTTLDays)
+		var execStore store.ExecutionStore
+		if cfg.ExecutionsTable != "" {
+			execStore = store.NewExecutionStore(dynamoClient, cfg.ExecutionsTable, cfg.DynamoDBTTLDays)
+		}
 
 		caller, err := sts.NewFromConfig(awsCfg).GetCallerIdentity(initCtx, &sts.GetCallerIdentityInput{})
 		if err != nil {
@@ -95,10 +99,12 @@ func main() {
 			SessionStore:    sessionStore,
 			TargetStore:     targetStore,
 			BreakglassStore: breakglassStore,
+			ExecutionStore:  execStore,
 			AuditStore:      auditStore,
 			ECSClient:       ecsClient,
 			ECSFactory:      ecsFactory,
 			ExecVendor:      execVendor,
+			ApprovalS3:      s3Client,
 			Logger:          logger,
 		})
 
@@ -193,9 +199,8 @@ func main() {
 
 	case "worker":
 		// Worker mode: native Lambda handler. Receives EventBridge schedules
-		// and self-invocation events (no HTTP involved).
-		lambdaClient := awslambda.NewFromConfig(awsCfg)
-		reconciler := scheduler.NewReconciler(execStore, breakglassStore, kubeClient, lambdaClient, exec, cfg, logger)
+		// EventBridge schedule events (no HTTP).
+		reconciler := scheduler.NewReconciler(execStore, breakglassStore, kubeClient, exec, cfg, logger)
 
 		ecsClient := awsecs.New(awsCfg)
 		idleTimeout := time.Duration(cfg.SessionIdleTimeoutSeconds) * time.Second
@@ -214,8 +219,6 @@ func main() {
 			Cfg:        cfg,
 			Reconciler: reconciler,
 			Reaper:     reaper,
-			Executor:   exec,
-			ExecStore:  execStore,
 			Logger:     logger,
 		})
 		lambda.Start(h.HandleEvent)

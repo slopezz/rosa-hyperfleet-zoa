@@ -10,7 +10,7 @@ Platform Terraform and accounts: [ZOA architecture (rosa-seaplane)](https://gith
 | --------------- | -------------------------------------------------------------------------------------------------------- |
 | **Operator**    | [Operator workflow](guides/operator-workflow.md) — laptop → boundary → TA / break-glass → terminate      |
 | **TA author**   | [Trusted Actions](trusted-actions/authoring.md) — writing, testing, conformance gates                    |
-| **Break-glass** | [Break-glass — operator guide](break-glass/README.md) — last resort: request → `get --wait` → `activate` |
+| **Break-glass** | [Break-glass — operator guide](break-glass/README.md) — last resort: request → peer approve (laptop) → `activate` |
 | **Contributor** | [Shared runtime](platform/README.md) · [Development](development.md) · [E2E testing](e2e-testing.md)     |
 
 ## Guides
@@ -47,7 +47,7 @@ Operator procedures and laptop-side behavior.
 
 | Document                                      | Description                             |
 | --------------------------------------------- | --------------------------------------- |
-| [Break-glass — README](break-glass/README.md) | Operator flow, two clocks               |
+| [Break-glass — README](break-glass/README.md) | Peer approve, activate, grant clocks    |
 | [Architecture](break-glass/architecture.md)   | Grant model, planes                     |
 | [Execution](break-glass/execution.md)         | Activate, shell wiring, GC              |
 | [Authoring](break-glass/authoring.md)         | `pkg/breakglass/`                       |

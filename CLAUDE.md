@@ -26,7 +26,7 @@ Guidance for AI coding assistants working in this repository.
 | ---------- | ----------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------- |
 | **access** | RC account, **no VPC**        | SRE laptop (SigV4)                 | Sessions, targets, `ecs:RunTask` for boundary                                           |
 | **api**    | Per target VPC (RC + each MC) | Boundary task role (`ZOA_API_URL`) | TA dispatch, break-glass, runs, audit, streaming downloads                              |
-| **worker** | Per target VPC                | EventBridge + self-invoke          | Reconciler, GC, **session reaper**, async TA, break-glass lifecycle reconcile + RBAC GC |
+| **worker** | Per target VPC                | EventBridge schedules only         | Reconciler (poll/timeout/expire), GC, **session reaper**, break-glass expire + RBAC GC |
 
 **Three container images** from this repo: `zoa-lambda`, `zoa-runner` (async Jobs on EKS), `zoa-boundary` (operator shell).
 
@@ -67,7 +67,7 @@ Start at **`docs/README.md`**. Do not duplicate long architecture in agent promp
 | `internal/cli/`                                                          | Cobra wiring (TA: action pillar (`action.go`, `action_*.go`); sessions: `session.go` + `session_<cmd>.go`; break-glass: `breakglass.go` + `breakglass_<cmd>.go`) |
 | `internal/client/`                                                       | SigV4 HTTP to Function URLs                                                                                                                                   |
 | `pkg/api/`                                                               | HTTP routes (API + Access); TA + break-glass + sessions                                                                                                       |
-| `pkg/handler/`                                                           | Lambda event router (HTTP, schedules, execute events)                                                                                                         |
+| `pkg/handler/`                                                           | Lambda event router (HTTP, worker schedules)                                                                                                                  |
 | `pkg/executor/`                                                          | SA/RBAC, sync impersonation, async Job dispatch                                                                                                               |
 | `pkg/store/`                                                             | DynamoDB: executions, audit, sessions, break-glass, targets                                                                                                   |
 | `pkg/scheduler/`                                                         | Reconciler, GC, **reaper** (`reaper.go`)                                                                                                                      |

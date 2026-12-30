@@ -39,7 +39,7 @@ HTTP and execution metrics from `pkg/api/router.go`. See [observability.md](obse
 
 ### `pkg/handler` — Lambda event router
 
-`HANDLER_MODE` = `api`, `worker`, or `access`. Routes HTTP, `execute`, `reconciler`, `gc`, `reaper`.
+`HANDLER_MODE` = `api`, `worker`, or `access`. Routes HTTP (api/access) or worker schedules `reconciler`, `gc`, `reaper`.
 
 ### `pkg/executor` — Execution engine
 

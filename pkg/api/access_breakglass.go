@@ -1,11 +1,17 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+)
 
-func (h *AccessHandler) handleApprove(w http.ResponseWriter, r *http.Request) {
+func (h *AccessHandler) handleAccessBreakglassApprove(w http.ResponseWriter, r *http.Request) {
 	deployment, rawID := resolveCompoundResource(r.PathValue("id"))
 	if rawID == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "id is required")
+		return
+	}
+	if !h.accessDeploymentOK(deployment) {
+		writeError(w, http.StatusBadRequest, "deployment_mismatch", "compound id deployment does not match this Access deployment")
 		return
 	}
 	req, err := h.breakglassStore.Get(r.Context(), rawID)
@@ -15,20 +21,13 @@ func (h *AccessHandler) handleApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req == nil {
-		if h.tryApproveExecution(w, rawID) {
-			return
-		}
 		writeError(w, http.StatusNotFound, "not_found", "request not found")
 		return
 	}
-	if deployment != "" && h.cfg != nil && h.cfg.DeploymentName != "" && deployment != h.cfg.DeploymentName {
-		writeError(w, http.StatusBadRequest, "deployment_mismatch", "compound id deployment does not match this Access deployment")
-		return
-	}
 	approver := accessOperator(r, h)
-	note := decodeApprovalNote(r)
-	if err := ApproveBreakglassRequest(r.Context(), h.breakglassStore, req, approver, note); err != nil {
+	if err := ApproveBreakglassRequest(r.Context(), h.approvalEngine, h.breakglassStore, req, approver); err != nil {
 		h.logger.Error("access approve breakglass", "error", err)
+		h.auditAccessBreakglassDecision(r, breakglassDecisionHTTPStatus(err), true, req)
 		writeBreakglassDecisionError(w, err)
 		return
 	}
@@ -38,14 +37,17 @@ func (h *AccessHandler) handleApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
-	h.recordAccessAudit(r, http.StatusOK, AuditActionBreakglassApprove, req.RequestID, req.Reason, req.TargetCluster,
-		withAccessAuditPath(breakglassAuditPath(req.Profile, "approve")))
+	h.auditAccessBreakglassDecision(r, http.StatusOK, true, req)
 }
 
-func (h *AccessHandler) handleReject(w http.ResponseWriter, r *http.Request) {
+func (h *AccessHandler) handleAccessBreakglassReject(w http.ResponseWriter, r *http.Request) {
 	deployment, rawID := resolveCompoundResource(r.PathValue("id"))
 	if rawID == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "id is required")
+		return
+	}
+	if !h.accessDeploymentOK(deployment) {
+		writeError(w, http.StatusBadRequest, "deployment_mismatch", "compound id deployment does not match this Access deployment")
 		return
 	}
 	req, err := h.breakglassStore.Get(r.Context(), rawID)
@@ -57,13 +59,9 @@ func (h *AccessHandler) handleReject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "request not found")
 		return
 	}
-	if deployment != "" && h.cfg != nil && h.cfg.DeploymentName != "" && deployment != h.cfg.DeploymentName {
-		writeError(w, http.StatusBadRequest, "deployment_mismatch", "compound id deployment does not match this Access deployment")
-		return
-	}
 	approver := accessOperator(r, h)
-	note := decodeApprovalNote(r)
-	if err := RejectBreakglassRequest(r.Context(), h.breakglassStore, req, approver, note); err != nil {
+	if err := RejectBreakglassRequest(r.Context(), h.approvalEngine, h.breakglassStore, req, approver); err != nil {
+		h.auditAccessBreakglassDecision(r, breakglassDecisionHTTPStatus(err), false, req)
 		writeBreakglassDecisionError(w, err)
 		return
 	}
@@ -73,13 +71,74 @@ func (h *AccessHandler) handleReject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
-	h.recordAccessAudit(r, http.StatusOK, AuditActionBreakglassReject, req.RequestID, req.Reason, req.TargetCluster,
-		withAccessAuditPath(breakglassAuditPath(req.Profile, "reject")))
+	h.auditAccessBreakglassDecision(r, http.StatusOK, false, req)
 }
 
-// tryApproveExecution attempts TA manual approval when enabled (ROSAENG epic); not wired on Access yet.
-func (h *AccessHandler) tryApproveExecution(_ http.ResponseWriter, _ string) bool {
-	return false
+func (h *AccessHandler) handleAccessExecutionApprove(w http.ResponseWriter, r *http.Request) {
+	deployment, rawID := resolveCompoundResource(r.PathValue("id"))
+	if rawID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "id is required")
+		return
+	}
+	if !h.accessDeploymentOK(deployment) {
+		writeError(w, http.StatusBadRequest, "deployment_mismatch", "compound id deployment does not match this Access deployment")
+		return
+	}
+	if h.executionStore == nil {
+		writeError(w, http.StatusServiceUnavailable, "not_configured", "execution store not configured on Access")
+		return
+	}
+	exec, err := h.executionStore.Get(r.Context(), rawID)
+	if err != nil || exec == nil {
+		writeError(w, http.StatusNotFound, "not_found", "execution not found")
+		return
+	}
+	reviewer := accessOperator(r, h)
+	if err := ApproveExecutionRequest(r.Context(), h.approvalEngine, h.executionStore, exec, reviewer); err != nil {
+		h.auditAccessExecutionDecision(r, executionDecisionHTTPStatus(err), true, exec)
+		writeExecutionDecisionError(w, err)
+		return
+	}
+	updated, _ := h.executionStore.Get(r.Context(), rawID)
+	writeJSON(w, http.StatusOK, updated)
+	h.auditAccessExecutionDecision(r, http.StatusOK, true, exec)
+}
+
+func (h *AccessHandler) handleAccessExecutionReject(w http.ResponseWriter, r *http.Request) {
+	deployment, rawID := resolveCompoundResource(r.PathValue("id"))
+	if rawID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "id is required")
+		return
+	}
+	if !h.accessDeploymentOK(deployment) {
+		writeError(w, http.StatusBadRequest, "deployment_mismatch", "compound id deployment does not match this Access deployment")
+		return
+	}
+	if h.executionStore == nil {
+		writeError(w, http.StatusServiceUnavailable, "not_configured", "execution store not configured on Access")
+		return
+	}
+	exec, err := h.executionStore.Get(r.Context(), rawID)
+	if err != nil || exec == nil {
+		writeError(w, http.StatusNotFound, "not_found", "execution not found")
+		return
+	}
+	reviewer := accessOperator(r, h)
+	if err := RejectExecutionRequest(r.Context(), h.approvalEngine, h.executionStore, exec, reviewer); err != nil {
+		h.auditAccessExecutionDecision(r, executionDecisionHTTPStatus(err), false, exec)
+		writeExecutionDecisionError(w, err)
+		return
+	}
+	updated, _ := h.executionStore.Get(r.Context(), rawID)
+	writeJSON(w, http.StatusOK, updated)
+	h.auditAccessExecutionDecision(r, http.StatusOK, false, exec)
+}
+
+func (h *AccessHandler) accessDeploymentOK(deployment string) bool {
+	if deployment == "" || h.cfg == nil || h.cfg.DeploymentName == "" {
+		return true
+	}
+	return deployment == h.cfg.DeploymentName
 }
 
 func accessOperator(r *http.Request, h *AccessHandler) string {

@@ -1,6 +1,9 @@
 package breakglass
 
-import "github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+import (
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
+)
 
 func init() {
 	register(&Definition{
@@ -9,11 +12,17 @@ func init() {
 			Scope:       ScopeAWS,
 			Type:        TypeRead,
 			Description: "AWS ReadOnlyAccess in the boundary target account (RC or MC).",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Authorization: approval.PeerBGAuth{
+				Checks: approval.Checks{
+					Directory:  true,
+					Title:      true,
+					TitleLevel: approval.TitleLevelDefault,
+					RootChain:  true,
+					Country:    false,
+				},
+				RequestHours: 24,
+				GrantHours:   4,
+			}.Catalog(),
 			Capabilities: []string{
 				"Managed policy ReadOnlyAccess in the session account",
 			},
@@ -26,8 +35,6 @@ func init() {
 			TargetTypes: []string{actions.TargetTypeRC, actions.TargetTypeMC},
 			Examples: []string{
 				"zoa breakglass request aws_read --reason ROSAENG-1234",
-				"zoa breakglass request aws_read --reason ROSAENG-1234 --wait",
-				"zoa breakglass request aws_read --reason ROSAENG-1234 --wait --wait-timeout 10m --wait-poll-interval 1m",
 			},
 		},
 	})

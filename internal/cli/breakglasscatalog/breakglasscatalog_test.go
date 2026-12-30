@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/breakglass"
 )
 
@@ -39,14 +40,20 @@ func TestClientProfileFromMetadata_WhenApprovalSet_ItShouldMapAuthorization(t *t
 		Name:  "kube_read",
 		Scope: breakglass.ScopeKube,
 		Type:  breakglass.TypeRead,
-		Authorization: breakglass.Authorization{
-			Approval:            "none",
-			DefaultGrantHours:   4,
-			DefaultRequestHours: 24,
-		},
+		Authorization: approval.PeerBGAuth{
+			Checks: approval.Checks{
+				Directory:  true,
+				Title:      true,
+				TitleLevel: approval.TitleLevelDefault,
+				RootChain:  true,
+				Country:    false,
+			},
+			RequestHours: 24,
+			GrantHours:   4,
+		}.Catalog(),
 	}
 	out := ClientProfileFromMetadata(meta)
-	if out.Authorization["approval"] != "none" {
-		t.Fatalf("approval: %v", out.Authorization["approval"])
+	if out.Authorization["grant_hours"] != 4 {
+		t.Fatalf("grant_hours: %v", out.Authorization["grant_hours"])
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"io"
 	"log/slog"
 	"os"
@@ -125,9 +126,11 @@ func (m *mustGather) Metadata() ActionMetadata {
 		ExecutionMode:                 ExecutionModeAsync,
 		DisallowExecutionModeOverride: true,
 		Description:                   "Collect must-gather bundle (logs, events, resources) for hosted cluster, MC platform, or RC platform. MC ZOA: gather mc|hcp (hcp needs cluster-id). RC ZOA: gather rc.",
-		Authorization:                 AuthorizationConfig{Approval: "none"},
-		TimeoutSeconds:                mustGatherTimeout,
-		TargetTypes:                   []string{TargetTypeRC, TargetTypeMC},
+		Authorization: approval.CatalogAuthorization{
+			Approval: approval.WireNone,
+		},
+		TimeoutSeconds: mustGatherTimeout,
+		TargetTypes:    []string{TargetTypeRC, TargetTypeMC},
 		Examples: []string{
 			"zoa action run must_gather --gather mc --reason ROSAENG-1234 --wait",
 			"zoa action run must_gather --gather hcp --cluster-id 01234567-89ab-cdef-0123-456789abcdef --reason ROSAENG-1234 --wait",

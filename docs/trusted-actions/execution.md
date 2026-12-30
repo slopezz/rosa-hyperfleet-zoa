@@ -1,6 +1,6 @@
 # Trusted Actions — Execution
 
-How **`zoa action run`** dispatches through the API Lambda: sync, async, and planned manual approval. Human **`operator`** on executions and audit comes from the [identity bridge](../platform/identity-bridge.md). Package map and Worker scheduling: [implementation](../platform/implementation.md), [worker routes](../platform/worker-routes.md).
+How **`zoa action run`** dispatches through the API Lambda: sync, async, and **peer approval** (create → approve → dispatch by UUID). Human **`operator`** on executions and audit comes from the [identity bridge](../platform/identity-bridge.md). Package map and Worker scheduling: [implementation](../platform/implementation.md), [worker routes](../platform/worker-routes.md).
 
 ## Execution flow (sync)
 
@@ -58,48 +58,16 @@ sequenceDiagram
     Worker->>EKS: Cleanup SA + RBAC + Job
 ```
 
-## Execution flow (manual approval · PLANNED)
+## Execution flow (peer approval)
 
-```mermaid
-sequenceDiagram
-    participant CLI as CLI (SigV4)
-    participant API as API Lambda
-    participant DDB as DynamoDB
-    participant Approver as Approver (CLI)
-    participant Reconciler as Worker Lambda<br/>(scheduled)
-    participant Executor as Worker Lambda<br/>(new invocation)
-    participant EKS as Target EKS
-    participant S3 as S3
+Catalog peer objects (`authorization.approval` with `checks`) use **create → approve → dispatch**:
 
-    CLI->>API: POST /run (requires approval)
-    API->>DDB: PUT execution (pending)
-    API->>DDB: PUT audit entry
-    API-->>CLI: Return {id, "pending"}
+1. **Create** — `zoa action run <action>` on API: row with `approval=pending`, lifecycle **`status=pending`**, `request_expires_at`; response `approval_required` (no dispatch).
+2. **Approve** — peer `zoa action approve …` on Access/API: `approval=approved`, `dispatch_expires_at` set; **`status` stays `pending`**.
+3. **Dispatch** — same operator `zoa action run <execution-uuid>` on API: transition to `dispatched`, then same sync/async path as `approval: none` (API runs sync or creates Job; Worker **polls** async Jobs only).
+4. **Expire** — if request or dispatch windows end without step 2 or 3, Worker **`expireApprovalExecutions`** sets **`status=expired`** (reconciler 1m + GC 5m). The Worker does **not** auto-dispatch after approve.
 
-    Note over Approver,DDB: Approver reviews and approves
-    Approver->>API: POST /approve/{id}
-    API->>DDB: UPDATE status (approved)
-    API-->>Approver: Return {id, "approved"}
-
-    Note over Reconciler: EventBridge triggers (every 1m)
-    Reconciler->>DDB: Query approved executions
-    Reconciler->>DDB: UPDATE status (dispatched)
-    Reconciler->>Executor: Self-invoke (InvocationType=Event)
-
-    alt Sync execution
-        Executor->>EKS: Create SA + RBAC
-        Executor->>EKS: Execute TA (impersonate SA)
-        Executor->>S3: Upload output + logs
-        Executor->>EKS: Cleanup SA + RBAC
-        Executor->>DDB: UPDATE status (succeeded)
-    else Async execution
-        Executor->>EKS: Create SA + RBAC + STS Secret + Job
-        Note over Reconciler,EKS: Future ticks monitor Job status
-        Reconciler->>EKS: Check Job status (every 1m)
-        Reconciler->>DDB: UPDATE status (succeeded/failed)
-        Reconciler->>EKS: Cleanup SA + RBAC + Job
-    end
-```
+Full clocks, Rego, and CLI: [approval workflow](../platform/approval-workflow.md). Worker phase list: [worker routes](../platform/worker-routes.md).
 
 ## What gets created
 

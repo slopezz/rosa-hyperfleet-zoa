@@ -39,8 +39,11 @@ type APIClient interface {
 	GetBreakglassRequest(ctx context.Context, id string) (*client.BreakglassRequest, error)
 	ListBreakglassRequests(ctx context.Context, params *client.BreakglassListParams) (*client.BreakglassRequestList, error)
 	ActivateBreakglass(ctx context.Context, id string) (*client.BreakglassActivateResponse, error)
-	Approve(ctx context.Context, compoundOrID, comment string) error
-	Reject(ctx context.Context, compoundOrID, comment string) error
+	ApproveBreakglass(ctx context.Context, compoundOrID string) error
+	RejectBreakglass(ctx context.Context, compoundOrID string) error
+	ApproveExecution(ctx context.Context, compoundOrID string) error
+	RejectExecution(ctx context.Context, compoundOrID string) error
+	DispatchExecution(ctx context.Context, executionID string, req *client.DispatchRequest) (*client.DispatchResponse, error)
 }
 
 // Verify *client.Client satisfies APIClient at compile time.

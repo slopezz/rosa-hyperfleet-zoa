@@ -9,9 +9,9 @@ Cross-pillar implementation: one **`zoa-lambda`** image (`HANDLER_MODE` = `api` 
 | [Lambda model](lambda-model.md)           | Three modes, event routing                  |
 | [Implementation](implementation.md)       | `pkg/*` map, streaming, env vars, safety    |
 | [Storage](storage.md)                     | DynamoDB + S3                               |
-| [Worker routes](worker-routes.md)         | Reconciler, GC, reaper, execute             |
+| [Worker routes](worker-routes.md)         | Reconciler, GC, reaper (TA expire, poll, BG hygiene) |
 | [Identity bridge](identity-bridge.md)     | Task id → operator (TA, break-glass, audit) |
-| [Approval workflow](approval-workflow.md) | TA + break-glass peer approval              |
+| [Approval workflow](approval-workflow.md) | TA + break-glass peer approval (**operational**) |
 | [Observability](observability.md)         | EMF, Grafana                                |
 
 Pillar execution detail:

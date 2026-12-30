@@ -6,16 +6,10 @@ type Status string
 
 const (
 	// StatusPending is break-glass lifecycle while awaiting peer decision (approval column may also be pending).
-	StatusPending Status = "pending"
-	// StatusPendingApproval is reserved for TA / execution workflow (workflow epic).
-	StatusPendingApproval Status = "pending_approval"
-	// StatusApproved is TA workflow: peer approved, not yet dispatched (not break-glass lifecycle).
-	StatusApproved Status = "approved"
+	StatusPending  Status = "pending"
 	StatusRejected Status = "rejected"
 	// StatusActive is break-glass lifecycle: grant window open (activate allowed when approval=approved).
-	StatusActive Status = "active"
-	// StatusDenied is break-glass lifecycle: closed by rejection (approval=rejected; never active or expired).
-	StatusDenied     Status = "denied"
+	StatusActive     Status = "active"
 	StatusDispatched Status = "dispatched"
 	StatusSucceeded  Status = "succeeded"
 	StatusFailed     Status = "failed"
@@ -25,7 +19,7 @@ const (
 
 func (s Status) IsTerminal() bool {
 	return s == StatusSucceeded || s == StatusFailed || s == StatusTimedOut || s == StatusRejected ||
-		s == StatusExpired || s == StatusDenied
+		s == StatusExpired
 }
 
 type Execution struct {
@@ -61,7 +55,11 @@ type Execution struct {
 	LogBytes     int64  `json:"log_bytes,omitempty" dynamodbav:"logBytes,omitempty"`
 	OutputFormat string `json:"output_format,omitempty" dynamodbav:"outputFormat,omitempty"`
 
-	ApprovedBy string `json:"approved_by,omitempty" dynamodbav:"approvedBy,omitempty"`
+	Approval          string `json:"approval,omitempty" dynamodbav:"approval,omitempty"`
+	Reviewer          string `json:"reviewer,omitempty" dynamodbav:"reviewer,omitempty"`
+	ReviewedAt        string `json:"reviewed_at,omitempty" dynamodbav:"reviewedAt,omitempty"`
+	RequestExpiresAt  string `json:"request_expires_at,omitempty" dynamodbav:"requestExpiresAt,omitempty"`
+	DispatchExpiresAt string `json:"dispatch_expires_at,omitempty" dynamodbav:"dispatchExpiresAt,omitempty"`
 
 	TargetStatusKey string `json:"-" dynamodbav:"targetStatusKey,omitempty"`
 	DateBucket      string `json:"-" dynamodbav:"dateBucket,omitempty"`
@@ -112,6 +110,8 @@ type ListFilter struct {
 	Since         *time.Time
 	Before        *time.Time
 	Limit         int
+	Approval      *string
+	Reviewer      *string
 }
 
 type AuditFilter struct {

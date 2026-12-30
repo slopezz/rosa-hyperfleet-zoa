@@ -25,6 +25,7 @@ const ssmDeploymentsPath = "/zoa/deployments"
 // ssmDeployment represents a single deployment entry in SSM.
 type ssmDeployment struct {
 	DeploymentName string `json:"deployment_name"`
+	Environment    string `json:"environment"`
 	AccessURL      string `json:"access_url"`
 	InvokerRoleARN string `json:"invoker_role_arn"`
 	Region         string `json:"region"`
@@ -93,13 +94,14 @@ func printDeploymentsTable(w io.Writer, global *GlobalOptions, deployments []ssm
 	wide := global.OutputFormat == output.FormatWide
 	tw := output.NewTable(w)
 	if wide {
-		fmt.Fprintln(tw, "DEPLOYMENT\tREGION\tACCESS URL\tINVOKER ROLE\tACCOUNT ID")
+		fmt.Fprintln(tw, "ENVIRONMENT\tDEPLOYMENT\tREGION\tACCESS URL\tINVOKER ROLE\tACCOUNT ID")
 	} else {
-		fmt.Fprintln(tw, "DEPLOYMENT\tREGION\tACCESS URL\tINVOKER ROLE")
+		fmt.Fprintln(tw, "ENVIRONMENT\tDEPLOYMENT\tREGION\tACCESS URL\tINVOKER ROLE")
 	}
 	for _, d := range deployments {
 		if wide {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+				output.Dash(d.Environment),
 				d.DeploymentName,
 				output.Dash(d.Region),
 				output.Dash(d.AccessURL),
@@ -107,7 +109,8 @@ func printDeploymentsTable(w io.Writer, global *GlobalOptions, deployments []ssm
 				output.Dash(d.AccountID))
 			continue
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+			output.Dash(d.Environment),
 			d.DeploymentName,
 			output.Dash(d.Region),
 			output.Dash(d.AccessURL),

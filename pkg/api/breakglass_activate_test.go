@@ -177,16 +177,13 @@ func TestHandleActivateBreakglassRequest_WhenRequestMissing_ItShouldReturn404(t 
 	}
 }
 
-func TestHandleActivateBreakglassRequest_WhenGrantNotActive_ItShouldReturn409(t *testing.T) {
+func TestHandleActivateBreakglassRequest_WhenPendingAndApproved_ItShouldReturn200(t *testing.T) {
 	req := approvedActiveGrant("g-1", "kube_read", "slopezma", time.Hour)
 	req.Status = store.StatusPending
 	h := newBreakglassActivateHandler(&mockBreakglassServiceStore{req: req}, nil)
 	rr := postActivate(h, req.RequestID, defaultHeaders())
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409", rr.Code)
-	}
-	if got := errorCode(t, rr); got != "grant_not_active" {
-		t.Fatalf("code = %q, want grant_not_active", got)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rr.Code, rr.Body.String())
 	}
 }
 
@@ -198,8 +195,8 @@ func TestHandleActivateBreakglassRequest_WhenNotApproved_ItShouldReturn409(t *te
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409", rr.Code)
 	}
-	if got := errorCode(t, rr); got != "not_approved" {
-		t.Fatalf("code = %q, want not_approved", got)
+	if got := errorCode(t, rr); got != "approval_pending" {
+		t.Fatalf("code = %q, want approval_pending", got)
 	}
 }
 

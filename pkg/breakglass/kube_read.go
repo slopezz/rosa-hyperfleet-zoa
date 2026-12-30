@@ -5,6 +5,7 @@ package breakglass
 
 import (
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 )
 
 func init() {
@@ -14,11 +15,17 @@ func init() {
 			Scope:       ScopeKube,
 			Type:        TypeRead,
 			Description: "Read-only kubectl (get/list/watch); no secrets or exec",
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   4,
-				DefaultRequestHours: 24,
-			},
+			Authorization: approval.PeerBGAuth{
+				Checks: approval.Checks{
+					Directory:  true,
+					Title:      true,
+					TitleLevel: approval.TitleLevelDefault,
+					RootChain:  true,
+					Country:    false,
+				},
+				RequestHours: 24,
+				GrantHours:   4,
+			}.Catalog(),
 			Capabilities: []string{
 				"Cluster-wide get/list/watch: core workloads, networking, storage, policy/HPA, admission webhooks, CRD catalog",
 				"Platform operator apiGroups: get/list/watch * per RC or MC (see kubeReadPlatform*APIGroups)",

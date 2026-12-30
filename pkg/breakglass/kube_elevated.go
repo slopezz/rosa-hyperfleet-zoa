@@ -3,7 +3,10 @@
 // Verbs: kube_rbac.go only. APIGroups and resources are explicit in this file.
 package breakglass
 
-import "github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+import (
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
+)
 
 func init() {
 	register(&Definition{
@@ -17,11 +20,17 @@ func init() {
 				"Platform operator apiGroups: create/patch/update on * per RC/MC — no delete on those CRs",
 				"Core elevated mutate (incl. nodes, PVC/PV, NodeClaims delete); secrets read and pods/exec",
 			},
-			Authorization: Authorization{
-				Approval:            "none",
-				DefaultGrantHours:   1,
-				DefaultRequestHours: 8,
-			},
+			Authorization: approval.PeerBGAuth{
+				Checks: approval.Checks{
+					Directory:  true,
+					Title:      true,
+					TitleLevel: approval.TitleLevelStrict,
+					RootChain:  true,
+					Country:    false,
+				},
+				RequestHours: 8,
+				GrantHours:   1,
+			}.Catalog(),
 			Restrictions: []string{
 				"No RBAC bind writes, admission webhook / CRD delete, namespace delete, or secret writes",
 				"Platform operator CRs: no delete via resources * (HostedCluster and similar)",

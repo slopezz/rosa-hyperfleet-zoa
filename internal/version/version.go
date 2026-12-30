@@ -7,7 +7,7 @@ import (
 
 var (
 	// Version is the semantic version (set via -ldflags at build time).
-	Version = "0.6.3"
+	Version = "0.7.0"
 	// GitCommit is the short SHA of the commit (set via -ldflags at build time).
 	GitCommit = "unknown"
 	// BuildDate is the ISO 8601 timestamp of the build (set via -ldflags at build time).

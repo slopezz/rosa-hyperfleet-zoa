@@ -13,20 +13,10 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
-	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/api"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/config"
-	"github.com/openshift-online/rosa-seaplane-zoa/pkg/executor"
-	"github.com/openshift-online/rosa-seaplane-zoa/pkg/metrics"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/scheduler"
-	"github.com/openshift-online/rosa-seaplane-zoa/pkg/store"
 )
-
-// ExecutionEvent is the payload for self-invoked TA execution.
-type ExecutionEvent struct {
-	Route       string `json:"route"`
-	ExecutionID string `json:"execution_id"`
-}
 
 // Lambda aggregates all Lambda dependencies and provides the unified event handler.
 type Lambda struct {
@@ -35,8 +25,6 @@ type Lambda struct {
 	accessHandler *api.AccessHandler
 	reconciler    *scheduler.Reconciler
 	reaper        *scheduler.Reaper
-	exec          *executor.Executor
-	execStore     store.ExecutionStore
 	logger        *slog.Logger
 }
 
@@ -47,8 +35,6 @@ type Deps struct {
 	AccessHandler *api.AccessHandler
 	Reconciler    *scheduler.Reconciler
 	Reaper        *scheduler.Reaper
-	Executor      *executor.Executor
-	ExecStore     store.ExecutionStore
 	Logger        *slog.Logger
 }
 
@@ -59,15 +45,13 @@ func New(d Deps) *Lambda {
 		accessHandler: d.AccessHandler,
 		reconciler:    d.Reconciler,
 		reaper:        d.Reaper,
-		exec:          d.Executor,
-		execStore:     d.ExecStore,
 		logger:        d.Logger,
 	}
 }
 
 // HandleEvent is the Lambda entry point. It routes incoming events based on
 // their structure:
-//   - "route"="execute"  → self-invoked TA execution (worker mode)
+//   - "route" present → EventBridge worker schedule (reconciler, gc, reaper)
 //   - "detail-type" present → EventBridge scheduled event (worker mode)
 //   - "requestContext" present → Function URL / API Gateway HTTP event (api mode)
 func (l *Lambda) HandleEvent(ctx context.Context, rawEvent json.RawMessage) (interface{}, error) {
@@ -76,15 +60,8 @@ func (l *Lambda) HandleEvent(ctx context.Context, rawEvent json.RawMessage) (int
 		return nil, fmt.Errorf("unmarshaling event: %w", err)
 	}
 
-	if routeRaw, hasRoute := probe["route"]; hasRoute {
-		var route string
-		if err := json.Unmarshal(routeRaw, &route); err == nil {
-			if route == "execute" {
-				return l.handleExecutionEvent(ctx, rawEvent)
-			}
-			// EventBridge Scheduler sends {"route":"reconciler"} / {"route":"gc"}
-			return l.handleScheduledEvent(ctx, rawEvent)
-		}
+	if _, hasRoute := probe["route"]; hasRoute {
+		return l.handleScheduledEvent(ctx, rawEvent)
 	}
 
 	// EventBridge Rules (if using full event format with detail-type)
@@ -185,113 +162,6 @@ func (l *Lambda) handleScheduledEvent(ctx context.Context, rawEvent json.RawMess
 		return nil, fmt.Errorf("worker route %q error: %w", route, runErr)
 	}
 	return map[string]string{"status": "ok", "route": route}, nil
-}
-
-func (l *Lambda) handleExecutionEvent(ctx context.Context, rawEvent json.RawMessage) (interface{}, error) {
-	if !l.cfg.IsWorkerMode() {
-		return map[string]string{"status": "skipped", "reason": "execution events only run in worker mode"}, nil
-	}
-
-	var event ExecutionEvent
-	if err := json.Unmarshal(rawEvent, &event); err != nil {
-		return nil, fmt.Errorf("unmarshaling execution event: %w", err)
-	}
-
-	if event.ExecutionID == "" {
-		return nil, fmt.Errorf("execution_id is required in execution event")
-	}
-
-	deadline := time.Duration(l.cfg.ExecutionDeadlineSeconds) * time.Second
-	ctx, cancel := context.WithTimeout(ctx, deadline)
-	defer cancel()
-
-	l.logger.Info("worker TA execution", "execution_id", event.ExecutionID, "deadline_seconds", l.cfg.ExecutionDeadlineSeconds)
-
-	execErr := l.runDispatchedExecution(ctx, event.ExecutionID)
-
-	if execErr != nil {
-		return nil, fmt.Errorf("execution %s failed: %w", event.ExecutionID, execErr)
-	}
-	return map[string]string{"status": "ok", "execution_id": event.ExecutionID}, nil
-}
-
-func (l *Lambda) runDispatchedExecution(ctx context.Context, executionID string) error {
-	exec, err := l.execStore.Get(ctx, executionID)
-	if err != nil {
-		return fmt.Errorf("loading execution from store: %w", err)
-	}
-	if exec == nil {
-		return fmt.Errorf("execution %s not found in store", executionID)
-	}
-
-	// Idempotency guard: Lambda async invocations retry on failure (up to 2x).
-	// Without this check, a retry after a successful execution but failed state
-	// transition would re-execute the TA, causing duplicate side effects.
-	if exec.Status != store.StatusDispatched {
-		l.logger.Info("execution already progressed past dispatched, skipping duplicate invocation",
-			"execution_id", executionID, "current_status", exec.Status)
-		return nil
-	}
-
-	action, ok := actions.Get(exec.Action)
-	if !ok {
-		_ = l.execStore.TransitionWithMetadata(ctx, executionID, store.StatusDispatched, store.StatusFailed,
-			map[string]interface{}{
-				"completedAt": time.Now().Format(time.RFC3339Nano),
-				"durationMs":  int64(0),
-			})
-		emitWorkerTerminalExecution(l.cfg.TargetCluster, exec, store.StatusFailed, 0)
-		return fmt.Errorf("action %q not registered", exec.Action)
-	}
-
-	if exec.ExecutionMode == "async" {
-		if err := l.exec.DispatchAsync(ctx, exec, action); err != nil {
-			_ = l.execStore.TransitionWithMetadata(ctx, executionID, store.StatusDispatched, store.StatusFailed,
-				map[string]interface{}{
-					"completedAt": time.Now().Format(time.RFC3339Nano),
-					"durationMs":  int64(0),
-				})
-			emitWorkerTerminalExecution(l.cfg.TargetCluster, exec, store.StatusFailed, 0)
-			return fmt.Errorf("async dispatch failed: %w", err)
-		}
-		return nil
-	}
-
-	result, execErr := l.exec.ExecuteSync(ctx, executionID, action, exec.Params, &executor.SyncContext{
-		Operator:      exec.Operator,
-		TargetCluster: exec.TargetCluster,
-	})
-
-	completedAt := time.Now().Format(time.RFC3339Nano)
-	startTime, _ := time.Parse(time.RFC3339Nano, exec.DispatchedAt)
-	durationMs := time.Since(startTime).Milliseconds()
-
-	finalStatus := store.StatusSucceeded
-	if ctx.Err() == context.DeadlineExceeded {
-		finalStatus = store.StatusTimedOut
-	} else if execErr != nil || (result != nil && !result.Success) {
-		finalStatus = store.StatusFailed
-	}
-
-	updates := map[string]interface{}{
-		"completedAt": completedAt,
-		"durationMs":  durationMs,
-	}
-
-	if err := l.execStore.TransitionWithMetadata(ctx, executionID, store.StatusDispatched, finalStatus, updates); err != nil {
-		l.logger.Error("failed to persist terminal state — Lambda retry will re-check via idempotency guard",
-			"execution_id", executionID, "target_status", finalStatus, "error", err)
-		return fmt.Errorf("persisting execution result: %w", err)
-	}
-	emitWorkerTerminalExecution(l.cfg.TargetCluster, exec, finalStatus, durationMs)
-	return execErr
-}
-
-func emitWorkerTerminalExecution(cluster string, exec *store.Execution, status store.Status, durationMs int64) {
-	if exec == nil || !status.IsTerminal() {
-		return
-	}
-	metrics.EmitExecution(cluster, exec.Action, string(status), exec.ExecutionMode, exec.Scope, exec.Type, durationMs)
 }
 
 func httpRequestFromEvent(ctx context.Context, event *events.APIGatewayV2HTTPRequest) (*http.Request, error) {

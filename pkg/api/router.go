@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/version"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/config"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/executor"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/metrics"
@@ -30,6 +31,7 @@ type Handler struct {
 	auditStore      store.AuditStore
 	executor        *executor.Executor
 	s3Client        S3Getter
+	approvalEngine  *approval.Engine
 	logger          *slog.Logger
 	mux             *http.ServeMux
 }
@@ -43,6 +45,7 @@ func New(cfg *config.Config, execStore store.ExecutionStore, sessionStore store.
 		auditStore:      auditStore,
 		executor:        exec,
 		s3Client:        s3Client,
+		approvalEngine:  newApprovalEngine(cfg, s3Client),
 		logger:          logger,
 		mux:             http.NewServeMux(),
 	}
@@ -147,8 +150,12 @@ func (h *Handler) registerRoutes() {
 	h.mux.HandleFunc("GET "+PathBreakglassRequests+"/{id}", h.handleGetBreakglassRequest)
 	h.mux.HandleFunc("GET "+PathBreakglassRequests, h.handleListBreakglassRequests)
 	h.mux.HandleFunc("POST "+PathBreakglassRequests+"/{id}/activate", h.handleActivateBreakglassRequest)
-	h.mux.HandleFunc("POST "+PathApprove+"{id}", h.handleApproveBreakglassOrExecution)
-	h.mux.HandleFunc("POST "+PathReject+"{id}", h.handleRejectBreakglassOrExecution)
+	h.mux.HandleFunc("POST "+PathBreakglassRequestApprove, h.handleBreakglassRequestApprove)
+	h.mux.HandleFunc("POST "+PathBreakglassRequestReject, h.handleBreakglassRequestReject)
+
+	h.mux.HandleFunc("POST "+PathTrustedActionsRunApprove, h.handleExecutionApprove)
+	h.mux.HandleFunc("POST "+PathTrustedActionsRunReject, h.handleExecutionReject)
+	h.mux.HandleFunc("POST "+PathTrustedActionsRunDispatch, h.handleExecutionDispatch)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

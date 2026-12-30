@@ -1,5 +1,7 @@
 package scheduler
 
+// Break-glass worker hygiene (post-expiry GC). Sibling TA paths in gc.go: garbageCollect, orphanGC.
+
 import (
 	"context"
 	"fmt"
@@ -14,25 +16,8 @@ import (
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/store"
 )
 
-// breakglassExpireGrants transitions pending/active requests past deadline to status=expired.
-func (r *Reconciler) breakglassExpireGrants(ctx context.Context) error {
-	now := time.Now()
-	for _, status := range []store.Status{store.StatusPending, store.StatusActive} {
-		items, err := r.breakglassStore.QueryByTargetAndStatus(ctx, r.cfg.TargetCluster, status)
-		if err != nil {
-			return err
-		}
-		for _, item := range items {
-			if err := r.breakglassExpireIfNeeded(ctx, item, now); err != nil {
-				r.logger.Error("breakglass expire", "pillar", PillarBreakglass, "phase", "expire_grants", "requestId", item.RequestID, "error", err)
-			}
-		}
-	}
-	return nil
-}
-
-// breakglassGarbageCollect removes kube RBAC for expired grants and marks rows cleaned.
-func (r *Reconciler) breakglassGarbageCollect(ctx context.Context) error {
+// garbageCollectBreakglass removes kube RBAC for expired grants and marks rows cleaned.
+func (r *Reconciler) garbageCollectBreakglass(ctx context.Context) error {
 	if r.executor == nil {
 		return nil
 	}
@@ -48,16 +33,16 @@ func (r *Reconciler) breakglassGarbageCollect(ctx context.Context) error {
 			r.executor.CleanupBreakglass(ctx, item.RequestID)
 		}
 		if err := r.breakglassStore.MarkCleaned(ctx, item.RequestID); err != nil {
-			r.logger.Error("breakglass mark cleaned", "pillar", PillarBreakglass, "phase", "garbage_collect", "requestId", item.RequestID, "error", err)
+			r.logger.Error("garbage collect failed", "pillar", PillarBreakglass, "phase", "garbage_collect", "request_id", item.RequestID, "error", err)
 		}
 	}
 	return nil
 }
 
-const breakglassOrphanAge = 30 * time.Minute
+const orphanGCBreakglassMinAge = 30 * time.Minute
 
-// breakglassOrphanGC deletes zoa-bg kube objects when Dynamo has no row or the grant is no longer pending/active.
-func (r *Reconciler) breakglassOrphanGC(ctx context.Context) error {
+// orphanGCBreakglass deletes zoa-bg kube objects when Dynamo has no row or the grant is no longer pending/active.
+func (r *Reconciler) orphanGCBreakglass(ctx context.Context) error {
 	if r.executor == nil {
 		return nil
 	}
@@ -72,7 +57,7 @@ func (r *Reconciler) breakglassOrphanGC(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listing break-glass service accounts: %w", err)
 	}
-	cutoff := time.Now().Add(-breakglassOrphanAge)
+	cutoff := time.Now().Add(-orphanGCBreakglassMinAge)
 	var cleaned int
 	for _, sa := range list.Items {
 		if sa.CreationTimestamp.After(cutoff) {
@@ -87,60 +72,30 @@ func (r *Reconciler) breakglassOrphanGC(ctx context.Context) error {
 		}
 		req, err := r.breakglassStore.Get(ctx, requestID)
 		if err != nil {
-			r.logger.Warn("breakglass orphan check: dynamodb get failed", "requestId", requestID, "error", err)
+			r.logger.Warn("orphan gc: dynamodb get failed", "pillar", PillarBreakglass, "request_id", requestID, "error", err)
 			continue
 		}
 		if !shouldOrphanBreakglassKube(req, r.cfg.TargetCluster) {
 			continue
 		}
 		r.logger.Warn("deleting orphan break-glass kube resources",
-			"requestId", requestID,
-			"serviceAccount", sa.Name,
+			"pillar", PillarBreakglass,
+			"request_id", requestID,
+			"service_account", sa.Name,
 			"dynamo_missing", req == nil,
 		)
 		r.executor.CleanupBreakglass(ctx, requestID)
 		if req != nil && req.Status == store.StatusExpired && !req.Cleaned {
 			if err := r.breakglassStore.MarkCleaned(ctx, requestID); err != nil {
-				r.logger.Error("breakglass mark cleaned after orphan gc", "pillar", PillarBreakglass, "phase", "orphan_gc", "requestId", requestID, "error", err)
+				r.logger.Error("garbage collect failed", "pillar", PillarBreakglass, "phase", "orphan_gc", "request_id", requestID, "error", err)
 			}
 		}
 		metrics.EmitGCCleaned(r.cfg.TargetCluster, "breakglass")
 		cleaned++
 	}
 	if cleaned > 0 {
-		r.logger.Info("break-glass orphan garbage collection completed", "cleaned", cleaned)
+		r.logger.Info("orphan gc completed", "pillar", PillarBreakglass, "cleaned", cleaned)
 	}
-	return nil
-}
-
-func (r *Reconciler) breakglassExpireIfNeeded(ctx context.Context, item *store.BreakglassRequest, now time.Time) error {
-	var cutoff string
-	switch item.Status {
-	case store.StatusPending:
-		cutoff = item.RequestExpiresAt
-	case store.StatusActive:
-		cutoff = item.GrantExpiresAt
-	default:
-		return nil
-	}
-	if cutoff == "" {
-		return nil
-	}
-	exp, err := time.Parse(time.RFC3339Nano, cutoff)
-	if err != nil || now.Before(exp) {
-		return nil
-	}
-	expiredAt := now.Format(time.RFC3339Nano)
-	if err := r.breakglassStore.Transition(ctx, item.RequestID, item.Status, store.StatusExpired, map[string]interface{}{
-		"expiredAt": expiredAt,
-	}); err != nil {
-		return err
-	}
-	updated, err := r.breakglassStore.Get(ctx, item.RequestID)
-	if err != nil || updated == nil {
-		return nil
-	}
-	metrics.EmitGrantForBreakglassRequest(r.cfg.TargetCluster, "", updated)
 	return nil
 }
 

@@ -8,11 +8,8 @@ import (
 	"testing"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/actions"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 )
-
-// shippedApproval is the only approval policy in the current break-glass implementation
-// (see docs/platform/approval-workflow.md). When the workflow epic lands, extend validApprovals here.
-const shippedApproval = "none"
 
 var validScopes = map[string]bool{ScopeKube: true, ScopeAWS: true}
 var validTypes = map[string]bool{TypeRead: true, TypeWrite: true, TypeElevated: true}
@@ -36,8 +33,19 @@ func TestAllRegisteredProfiles_Conformance(t *testing.T) {
 			if strings.Contains(meta.Name, "-") {
 				t.Errorf("Name should use snake_case (underscores), got %q", meta.Name)
 			}
-			if meta.Authorization.Approval != shippedApproval {
-				t.Errorf("authorization.approval must be %q until workflow epic (got %q)", shippedApproval, meta.Authorization.Approval)
+			ca, err := approval.ParseCatalogApproval(meta.Authorization.Approval)
+			if err != nil {
+				t.Errorf("authorization.approval: %v", err)
+			} else if !ca.RequiresPeer {
+				t.Errorf("shipped break-glass profiles must require peer approval")
+			} else if meta.Authorization.RequestHours <= 0 || meta.Authorization.GrantHours <= 0 {
+				t.Errorf("peer profiles must set authorization.request_hours and authorization.grant_hours")
+			} else if !ca.Checks.Directory {
+				t.Error("peer profiles must enable checks.directory")
+			} else if !ca.Checks.Title {
+				t.Error("peer profiles must enable checks.title")
+			} else if meta.Type == TypeElevated && ca.Checks.TitleLevel != approval.TitleLevelStrict {
+				t.Errorf("elevated profiles must use checks.title_level strict, got %q", ca.Checks.TitleLevel)
 			}
 			if err := ValidateProfile(def); err != nil {
 				t.Error(err)

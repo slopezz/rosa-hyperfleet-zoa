@@ -1,8 +1,10 @@
 package breakglasscatalog
 
 import (
+	"encoding/json"
 	"fmt"
 
+	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/catalogauth"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/breakglass"
 )
@@ -18,6 +20,11 @@ func AuthString(p client.ProfileMetadata, key string) string {
 	}
 	if v, ok := raw.(string); ok {
 		return v
+	}
+	if key == "approval" {
+		if b := catalogauth.ApprovalRawFromProfile(p); len(b) > 0 {
+			return catalogauth.ApprovalMode(b)
+		}
 	}
 	return fmt.Sprint(raw)
 }
@@ -43,14 +50,24 @@ func AuthInt(p client.ProfileMetadata, key string) int {
 	}
 }
 
-// Approval returns the approval mode from metadata.
+// Approval returns none or peer for catalog tables.
 func Approval(p client.ProfileMetadata) string {
-	return AuthString(p, "approval")
+	return catalogauth.BGApprovalColumn(p)
+}
+
+// ApprovalMode is an alias for Approval.
+func ApprovalMode(p client.ProfileMetadata) string {
+	return Approval(p)
+}
+
+// AuthApprovalRaw returns authorization.approval as JSON for formatting.
+func AuthApprovalRaw(p client.ProfileMetadata) json.RawMessage {
+	return catalogauth.ApprovalRawFromProfile(p)
 }
 
 // RequestTTL formats default_request_hours for table/describe output.
 func RequestTTL(p client.ProfileMetadata) string {
-	h := AuthInt(p, "default_request_hours")
+	h := AuthInt(p, "request_hours")
 	if h <= 0 {
 		return ""
 	}
@@ -59,7 +76,7 @@ func RequestTTL(p client.ProfileMetadata) string {
 
 // GrantTTL formats default_grant_hours for table/describe output.
 func GrantTTL(p client.ProfileMetadata) string {
-	h := AuthInt(p, "default_grant_hours")
+	h := AuthInt(p, "grant_hours")
 	if h <= 0 {
 		return ""
 	}

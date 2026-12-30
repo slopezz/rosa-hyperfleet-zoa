@@ -11,7 +11,7 @@ How **temporary** Kubernetes and AWS credentials are created, wired into the bou
 
 ## Lifecycle (request → approve → activate)
 
-Each grant is one **profile** (`name`, credential **scope** kube **or** aws per request). Shipped profiles use `approval: none` so approve is automatic on create today; peer approval uses the same HTTP workflow as TAs when catalog metadata requires it ([approval workflow](../platform/approval-workflow.md)).
+Each grant is one **profile** (`name`, credential **scope** kube **or** aws per request). Shipped profiles use catalog **peer** `authorization` — create leaves **`approval=pending`** until a peer approves on Access/API; **`activate`** is always a separate operator step ([approval workflow](../platform/approval-workflow.md)).
 
 ```mermaid
 sequenceDiagram
@@ -22,13 +22,13 @@ sequenceDiagram
     participant Laptop as Laptop (optional)
 
     B->>API: POST /breakglass/{profile}/requests
-    API->>DDB: PUT request (pending / approved)
+    API->>DDB: PUT request (pending, approval=pending)
     API->>Audit: breakglass request
     API-->>B: request-id, grant_expires_at
 
-    opt Peer approval required
-        Laptop->>API: POST /breakglass/requests/{id}/approve
-        API->>DDB: UPDATE approval=approved
+    opt Peer approve (laptop)
+        Laptop->>API: POST …/approve (Access Lambda)
+        API->>DDB: approval=approved (status stays pending)
     end
 
     Note over B: Same ECS task as create (task_id match)
@@ -180,7 +180,7 @@ For TA execution flows, see [trusted-actions/execution.md](../trusted-actions/ex
 
 ## Expiry and cleanup
 
-Worker hygiene runs on **`reconciler`** and **`gc`** ticks (`breakglassExpireGrants`, `breakglassGarbageCollect`, `breakglassOrphanGC` on `Reconciler` — see [Worker routes](../platform/worker-routes.md); `BreakglassStore` wired in `NewReconciler` from `cmd/zoa-lambda/main.go`). Not a separate EventBridge schedule:
+Worker hygiene runs on **`reconciler`** and **`gc`** ticks (`expireApprovalBreakglass`, `garbageCollectBreakglass`, `orphanGCBreakglass` on `Reconciler` — see [Worker routes](../platform/worker-routes.md); `BreakglassStore` wired in `NewReconciler` from `cmd/zoa-lambda/main.go`). Not a separate EventBridge schedule:
 
 1. **TTL already passed** on pending rows → worker sets `status=expired` (matches `request_expires_at`; activate was already impossible if clock-driven rules applied)
 2. **TTL already passed** on active grants → worker sets `status=expired` (`approval` unchanged); activate already returned `grant_expired` after `grant_expires_at`

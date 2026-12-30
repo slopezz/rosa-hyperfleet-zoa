@@ -18,13 +18,17 @@ func catalogActionToClient(name string) *client.Action {
 	}
 	m := a.Metadata()
 	out := &client.Action{
-		Name:                 m.Name,
-		Scope:                m.Scope,
-		Type:                 m.Type,
-		ExecutionMode:        m.ExecutionMode,
-		Description:          m.Description,
-		Examples:             m.Examples,
-		Authorization:        client.ActionAuthorization{Approval: m.Authorization.Approval},
+		Name:          m.Name,
+		Scope:         m.Scope,
+		Type:          m.Type,
+		ExecutionMode: m.ExecutionMode,
+		Description:   m.Description,
+		Examples:      m.Examples,
+		Authorization: client.ActionAuthorization{
+			Approval:      m.Authorization.Approval,
+			RequestHours:  m.Authorization.RequestHours,
+			DispatchHours: m.Authorization.DispatchHours,
+		},
 		TimeoutSeconds:       m.TimeoutSeconds,
 		WriteCooldownSeconds: m.WriteCooldownSeconds,
 		DryRunAction:         m.DryRunAction,

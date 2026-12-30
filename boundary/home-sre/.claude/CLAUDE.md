@@ -241,9 +241,9 @@ Read **`ZOA_BREAKGLASS_PROFILES.md`** before discussing break-glass with the ope
 
 ### Operator workflow (three steps)
 
-1. **`zoa breakglass request <profile> --reason TICKET`** — creates the request; may be `pending` or `approved` depending on catalog approval policy (today: auto-approve on create when `approval: none`).
-2. **Peer (laptop):** **`zoa approve <deployment>/<request-id>`** when approval is required.
-3. **Operator (this boundary):** **`zoa breakglass activate <request-id>`** — credentials and prompt change only after this command.
+1. **`zoa breakglass request <profile> --reason TICKET`** — creates **`approval=pending`**, **`status=pending`** (all shipped profiles require peer).
+2. **Peer (laptop):** **`zoa breakglass approve <deployment>/<request-id>`** on Access (or `zoa action approve …` for TA executions).
+3. **Operator (this boundary):** **`zoa breakglass activate <request-id>`** — credentials and prompt change only after this command (approve alone never activates).
 
 **`--wait`** on `request` or `get` only waits for an **approval decision** and prints **`next_step`**; it **does not** activate.
 

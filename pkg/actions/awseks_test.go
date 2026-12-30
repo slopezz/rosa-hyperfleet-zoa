@@ -111,11 +111,11 @@ func TestDescribeEKSCluster_WhenClusterExists_ItShouldReturnDetails(t *testing.T
 		t.Fatal("expected success")
 	}
 	output := result.Output.(map[string]interface{})
-	if output["name"] != "my-cluster" {
-		t.Errorf("expected name 'my-cluster', got %v", output["name"])
+	if awsOutputString(output, "name", "Name") != "my-cluster" {
+		t.Errorf("expected name 'my-cluster', got %v", output)
 	}
-	if output["status"] != "ACTIVE" {
-		t.Errorf("expected status ACTIVE, got %v", output["status"])
+	if awsOutputString(output, "status", "Status") != "ACTIVE" {
+		t.Errorf("expected status ACTIVE, got %v", output)
 	}
 }
 

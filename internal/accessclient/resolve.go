@@ -31,6 +31,7 @@ type DeploymentInfo struct {
 // ssmDeployment mirrors the JSON stored in SSM by Terraform.
 type ssmDeployment struct {
 	DeploymentName string `json:"deployment_name"`
+	Environment    string `json:"environment"`
 	AccessURL      string `json:"access_url"`
 	InvokerRoleARN string `json:"invoker_role_arn"`
 	Region         string `json:"region"`
