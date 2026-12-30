@@ -137,11 +137,19 @@ func TestMyAction(t *testing.T) {
 2. **Block HCP namespaces** — reject operations on `cluster-*` namespaces for secrets
 3. **Require owner references** — refuse to delete standalone resources
 4. **Verify state before mutating** — check replicas > 0, resource exists, etc.
-5. **Return affected resources** — populate `ActionResult.AffectedResources` for audit
+5. **Mutation output for write TAs** — return a single flat object via `MutationOutput()` as `ActionResult.Output` (this is what persists to S3 and what `zoa action get -o json` exposes). Read TAs keep list/table-friendly output unchanged.
 
-For **kube** writes, use API kinds (e.g. `Deployment`) with `namespace` and a past-tense or state verb (`restarted`, `deleted`).
+   | Field | Required | Notes |
+   | ----- | -------- | ----- |
+   | `kind` | yes | Logical type: `deployment`, `pod`, `rds-db-instance`, … (snake_case / lowercase) |
+   | `name` | yes | Primary identifier (workload name, DB instance id, pod name) |
+   | `namespace` | kube | Omit for AWS-scoped writes |
+   | `action` | yes | What the TA did, snake_case verb: `restarted`, `deleted`, `reboot_requested`, … |
+   | `status` | yes | Observed outcome: `restarted`, `rebooting`, `deleted`, `delete_initiated`, … |
+   | `requested_at` / `completed_at` / `restarted_at` | when useful | RFC3339 timestamps |
+   | extra | optional | e.g. `rollout_ready` (bool) on `rollout_restart` |
 
-For **aws** writes, use a stable logical kind (e.g. `rds-db-instance`), leave `namespace` empty, set `name` to the primary AWS identifier, and use an action string that matches what the TA actually did (e.g. `reboot-requested` when the API accepts async work and the TA does not wait for completion). Pair with `DryRunAction` pointing at a describe/read TA when operators need a preview.
+   See `rollout_restart`, `delete_pod`, and `reboot_rds_instance` in `pkg/actions/`. Pair writes with `DryRunAction` when operators need a read preview.
 
 ## Discovering Actions
 

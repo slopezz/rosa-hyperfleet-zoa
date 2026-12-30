@@ -222,12 +222,15 @@ func TestRebootDBInstance_WhenSuccess_ItShouldReturnStatus(t *testing.T) {
 	if mock.rebootID != "mydb" {
 		t.Fatalf("rebootID=%q", mock.rebootID)
 	}
-	out := res.Output.(map[string]interface{})
-	if out["status"] != "rebooting" {
-		t.Fatalf("status=%v", out["status"])
+	out := res.Output.(map[string]any)
+	if out["kind"] != "rds-db-instance" || out["name"] != "mydb" {
+		t.Fatalf("output=%v", out)
 	}
-	if len(res.AffectedResources) != 1 || res.AffectedResources[0].Action != "reboot-requested" {
-		t.Fatalf("affected=%v", res.AffectedResources)
+	if out["action"] != "reboot_requested" || out["status"] != "rebooting" {
+		t.Fatalf("action/status=%v/%v", out["action"], out["status"])
+	}
+	if out["requested_at"] == "" {
+		t.Fatal("expected requested_at")
 	}
 }
 
@@ -240,7 +243,7 @@ func TestRebootDBInstance_WhenSuccess_ItShouldSetSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("Reboot requested for RDS instance %q", "prod-db")
+	want := fmt.Sprintf("Reboot requested for RDS instance %q (status=rebooting)", "prod-db")
 	if res.Summary != want {
 		t.Fatalf("summary=%q want %q", res.Summary, want)
 	}

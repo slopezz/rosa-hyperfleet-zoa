@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
@@ -339,6 +340,7 @@ func rebootDBInstance(ctx context.Context, client RDSClient, params *ExecutionPa
 	name := params.Params["name"]
 	params.Logger.Info("rebooting RDS DB instance", "name", name)
 
+	requestedAt := time.Now().UTC().Format(time.RFC3339)
 	out, err := client.RebootDBInstance(ctx, &rds.RebootDBInstanceInput{DBInstanceIdentifier: &name})
 	if err != nil {
 		return nil, fmt.Errorf("reboot RDS instance %q: %w", name, err)
@@ -347,15 +349,12 @@ func rebootDBInstance(ctx context.Context, client RDSClient, params *ExecutionPa
 	if out.DBInstance != nil && out.DBInstance.DBInstanceStatus != nil {
 		status = *out.DBInstance.DBInstanceStatus
 	}
+	output := MutationOutput("rds-db-instance", name, "reboot_requested", status, "", map[string]any{
+		"requested_at": requestedAt,
+	})
 	return &ActionResult{
 		Success: true,
-		Output: map[string]interface{}{
-			"name":   name,
-			"status": status,
-		},
-		AffectedResources: []AffectedResource{
-			{Kind: "rds-db-instance", Name: name, Action: "reboot-requested"},
-		},
+		Output:  output,
 		Summary: fmt.Sprintf("Reboot requested for RDS instance %q (status=%s)", name, status),
 	}, nil
 }

@@ -141,30 +141,24 @@ func (r *rolloutRestart) Execute(ctx context.Context, params *ExecutionParams) (
 
 	kind := resource
 	if err := r.waitForRollout(ctx, params, resource, ns, name); err != nil {
+		output := MutationOutput(kind, name, "restarted", "restart_initiated", ns, map[string]any{
+			"restarted_at":  restartTime,
+			"rollout_ready": false,
+		})
 		return &ActionResult{
 			Success: true,
-			Output: map[string]string{
-				"status":       "restart-initiated",
-				"restartedAt":  restartTime,
-				"rolloutReady": "false",
-			},
-			AffectedResources: []AffectedResource{
-				{Kind: kind, Namespace: ns, Name: name, Action: "restarted"},
-			},
+			Output:  output,
 			Summary: fmt.Sprintf("%s %s/%s restart initiated but rollout not yet complete: %v", resource, ns, name, err),
 		}, nil
 	}
 
+	output := MutationOutput(kind, name, "restarted", "restarted", ns, map[string]any{
+		"restarted_at":  restartTime,
+		"rollout_ready": true,
+	})
 	return &ActionResult{
 		Success: true,
-		Output: map[string]string{
-			"status":       "restarted",
-			"restartedAt":  restartTime,
-			"rolloutReady": "true",
-		},
-		AffectedResources: []AffectedResource{
-			{Kind: kind, Namespace: ns, Name: name, Action: "restarted"},
-		},
+		Output:  output,
 		Summary: fmt.Sprintf("%s %s/%s restarted successfully", resource, ns, name),
 	}, nil
 }

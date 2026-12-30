@@ -134,11 +134,15 @@ func TestDeletePod(t *testing.T) {
 		if !result.Success {
 			t.Fatal("expected success")
 		}
-		if len(result.AffectedResources) != 1 {
-			t.Fatalf("expected 1 affected resource, got %d", len(result.AffectedResources))
+		out, ok := result.Output.(map[string]any)
+		if !ok {
+			t.Fatalf("output type %T", result.Output)
 		}
-		if result.AffectedResources[0].Action != "deleted" {
-			t.Errorf("expected action 'deleted', got %q", result.AffectedResources[0].Action)
+		if out["kind"] != "pod" || out["name"] != "delete-me" || out["namespace"] != "default" {
+			t.Fatalf("identity=%v", out)
+		}
+		if out["action"] != "deleted" || out["status"] != "deleted" {
+			t.Errorf("action/status=%v/%v", out["action"], out["status"])
 		}
 
 		_, err = client.CoreV1().Pods("default").Get(ctx, "delete-me", metav1.GetOptions{})
@@ -173,9 +177,12 @@ func TestDeletePod_WhenContextAlreadyCancelled_ItShouldReturnDeleteInitiated(t *
 	if !result.Success {
 		t.Fatal("expected success (delete-initiated)")
 	}
-	output := result.Output.(map[string]string)
-	if output["status"] != "delete-initiated" {
-		t.Errorf("expected status 'delete-initiated', got %q", output["status"])
+	output := result.Output.(map[string]any)
+	if output["status"] != "delete_initiated" {
+		t.Errorf("expected status delete_initiated, got %v", output["status"])
+	}
+	if output["action"] != "deleted" {
+		t.Errorf("expected action deleted, got %v", output["action"])
 	}
 }
 

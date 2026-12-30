@@ -3,6 +3,8 @@ package actions
 import (
 	"context"
 	"fmt"
+	"time"
+
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -81,6 +83,7 @@ func (d *deletePod) Execute(ctx context.Context, params *ExecutionParams) (*Acti
 	}
 	defer watcher.Stop()
 
+	deleteRequestedAt := time.Now().UTC().Format(time.RFC3339)
 	if err := params.KubeClient.CoreV1().Pods(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
 		return nil, fmt.Errorf("failed to delete pod %s/%s: %w", ns, name, err)
 	}
@@ -93,22 +96,24 @@ func (d *deletePod) Execute(ctx context.Context, params *ExecutionParams) (*Acti
 			}
 			if event.Type == watch.Deleted {
 				params.Logger.Info("pod deleted", "namespace", ns, "name", name)
+				completedAt := time.Now().UTC().Format(time.RFC3339)
+				output := MutationOutput("pod", name, "deleted", "deleted", ns, map[string]any{
+					"requested_at": deleteRequestedAt,
+					"completed_at": completedAt,
+				})
 				return &ActionResult{
 					Success: true,
-					Output:  map[string]string{"status": "deleted"},
-					AffectedResources: []AffectedResource{
-						{Kind: "Pod", Namespace: ns, Name: name, Action: "deleted"},
-					},
+					Output:  output,
 					Summary: fmt.Sprintf("Pod %s/%s deleted successfully", ns, name),
 				}, nil
 			}
 		case <-ctx.Done():
+			output := MutationOutput("pod", name, "deleted", "delete_initiated", ns, map[string]any{
+				"requested_at": deleteRequestedAt,
+			})
 			return &ActionResult{
 				Success: true,
-				Output:  map[string]string{"status": "delete-initiated"},
-				AffectedResources: []AffectedResource{
-					{Kind: "Pod", Namespace: ns, Name: name, Action: "deleted"},
-				},
+				Output:  output,
 				Summary: fmt.Sprintf("Pod %s/%s deletion initiated; pod still terminating when deadline reached", ns, name),
 			}, nil
 		}

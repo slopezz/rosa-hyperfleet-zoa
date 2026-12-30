@@ -110,6 +110,11 @@ func (h *Handler) handleActionRun(w http.ResponseWriter, r *http.Request, action
 
 	meta := action.Metadata()
 
+	if req.Params == nil {
+		req.Params = make(map[string]string)
+	}
+	actions.ApplyDefaults(meta, req.Params)
+
 	if err := validateParams(meta, req.Params); err != nil {
 		h.recordAudit(r, http.StatusBadRequest, actionName, "", idOpts(withReason(req.Reason), withForce(req.Force), withDryRun(req.DryRun))...)
 		metrics.EmitRejection(h.cfg.TargetCluster, metrics.RejectionValidationFailed)

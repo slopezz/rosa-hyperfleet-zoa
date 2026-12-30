@@ -124,11 +124,15 @@ func TestRolloutRestart(t *testing.T) {
 		if !result.Success {
 			t.Fatal("expected success")
 		}
-		if len(result.AffectedResources) != 1 {
-			t.Fatalf("expected 1 affected resource, got %d", len(result.AffectedResources))
+		out, ok := result.Output.(map[string]any)
+		if !ok {
+			t.Fatalf("output type %T", result.Output)
 		}
-		if result.AffectedResources[0].Action != "restarted" {
-			t.Errorf("expected action 'restarted', got %q", result.AffectedResources[0].Action)
+		if out["kind"] != "deployment" || out["name"] != "restart-me" || out["namespace"] != "default" {
+			t.Fatalf("identity=%v", out)
+		}
+		if out["action"] != "restarted" {
+			t.Errorf("expected action restarted, got %v", out["action"])
 		}
 
 		deploy, err := client.AppsV1().Deployments("default").Get(ctx, "restart-me", metav1.GetOptions{})

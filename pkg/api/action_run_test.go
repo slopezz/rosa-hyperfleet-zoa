@@ -182,6 +182,29 @@ func TestValidateParams_WhenAllRequiredPresent_ItShouldSucceed(t *testing.T) {
 	}
 }
 
+func TestValidateParams_WhenRequiredHasDefault_ItShouldApplyBeforeCheck(t *testing.T) {
+	meta := actions.ActionMetadata{
+		Parameters: []actions.ParameterDef{
+			{Name: "resource", Required: true, Default: "deployment"},
+			{Name: "namespace", Required: true},
+			{Name: "name", Required: true},
+		},
+	}
+
+	params := map[string]string{
+		"namespace": "argocd",
+		"name":      "argocd-dex-server",
+	}
+	actions.ApplyDefaults(meta, params)
+
+	if err := validateParams(meta, params); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if params["resource"] != "deployment" {
+		t.Fatalf("expected default resource=deployment, got %q", params["resource"])
+	}
+}
+
 func TestValidateParams_WhenRequiredMissing_ItShouldReturnError(t *testing.T) {
 	meta := actions.ActionMetadata{
 		Parameters: []actions.ParameterDef{

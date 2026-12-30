@@ -95,17 +95,9 @@ type ExecutionParams struct {
 }
 
 type ActionResult struct {
-	Success           bool               `json:"success"`
-	Output            interface{}        `json:"output"`
-	AffectedResources []AffectedResource `json:"affected_resources,omitempty"`
-	Summary           string             `json:"summary"`
-}
-
-type AffectedResource struct {
-	Kind      string `json:"kind"`
-	Namespace string `json:"namespace,omitempty"`
-	Name      string `json:"name"`
-	Action    string `json:"action"`
+	Success bool        `json:"success"`
+	Output  interface{} `json:"output"`
+	Summary string      `json:"summary"`
 }
 
 // ValidateRequiredParams checks that all required parameters defined in metadata
