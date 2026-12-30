@@ -43,7 +43,11 @@ var _ = Describe("zoa action run rollout_restart", func() {
 				Expect(exec["action"]).To(Equal("rollout_restart"), "this must be a real (non-dry-run) execution")
 
 				out := outputMap(exec)
-				Expect(out["status"]).To(BeElementOf("restarted", "restart-initiated"))
+				Expect(out["kind"]).To(Equal("deployment"))
+				Expect(out["namespace"]).To(Equal(coreDNSNamespace))
+				Expect(out["name"]).To(Equal(coreDNSName))
+				Expect(out["action"]).To(Equal("restarted"))
+				Expect(out["status"]).To(BeElementOf("restarted", "restart_initiated"))
 			})
 
 			It("rejects an unsupported resource type before touching the cluster", func() {

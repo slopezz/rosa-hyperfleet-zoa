@@ -46,7 +46,11 @@ var _ = Describe("zoa action run delete_pod", func() {
 
 				Expect(exec["status"]).To(Equal("succeeded"))
 				Expect(exec["action"]).To(Equal("delete_pod"), "this must be a real (non-dry-run) execution")
-				Expect(outputMap(exec)).To(HaveKeyWithValue("status", "deleted"))
+				out := outputMap(exec)
+				Expect(out["kind"]).To(Equal("pod"))
+				Expect(out["namespace"]).To(Equal(coreDNSNamespace))
+				Expect(out["action"]).To(Equal("deleted"))
+				Expect(out["status"]).To(Equal("deleted"))
 			})
 
 			It("rejects a missing required parameter before touching the cluster", func() {

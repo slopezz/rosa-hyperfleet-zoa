@@ -419,6 +419,24 @@ func TestPrintTAOutput_WhenNonTerminal_Array_ItShouldPrintAll(t *testing.T) {
 	}
 }
 
+func TestOrderDisplayKeys_WhenMutationOutput_ItShouldPutCompletedAtLast(t *testing.T) {
+	obj := map[string]any{
+		"action": "deleted", "completed_at": "t2", "kind": "pod",
+		"name": "p", "namespace": "ns", "requested_at": "t1", "status": "deleted",
+	}
+	keys := []string{"action", "completed_at", "kind", "name", "namespace", "requested_at", "status"}
+	got := orderDisplayKeys(keys, obj)
+	want := []string{"kind", "namespace", "name", "action", "status", "requested_at", "completed_at"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("index %d: got %q want %q (full %v)", i, got[i], want[i], got)
+		}
+	}
+}
+
 func TestPrintTAOutput_WhenTerminal_Object_ItShouldRenderTable(t *testing.T) {
 	var buf bytes.Buffer
 	input := `[{"name":"pod-1","namespace":"default","status":"Running"}]`

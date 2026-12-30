@@ -5,10 +5,25 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 )
+
+// mutationOutputKeyOrder is the human-friendly column order for write TA output
+// (objects with kind + action). Timestamps trail identity and outcome fields.
+var mutationOutputKeyOrder = []string{
+	"kind",
+	"namespace",
+	"name",
+	"action",
+	"status",
+	"requested_at",
+	"restarted_at",
+	"rollout_ready",
+	"completed_at",
+}
 
 type Format string
 
@@ -153,20 +168,7 @@ func printTAOutputWithTerminal(w io.Writer, raw string, terminal bool) {
 
 	// Try JSONL first: each line is a flat JSON object → render as table
 	if rows, keys := parseJSONL(lines); rows != nil {
-		tw := NewTable(w)
-		header := make([]string, len(keys))
-		for i, k := range keys {
-			header[i] = strings.ToUpper(k)
-		}
-		fmt.Fprintln(tw, strings.Join(header, "\t"))
-		for _, row := range rows {
-			vals := make([]string, len(keys))
-			for i, k := range keys {
-				vals[i] = fmt.Sprintf("%v", row[k])
-			}
-			fmt.Fprintln(tw, strings.Join(vals, "\t"))
-		}
-		tw.Flush()
+		renderTable(w, rows, keys)
 		return
 	}
 
@@ -185,7 +187,7 @@ func printTAOutputWithTerminal(w io.Writer, raw string, terminal bool) {
 		if len(keys) > 0 {
 			var obj map[string]any
 			if err := json.Unmarshal([]byte(trimmed), &obj); err == nil && isFlatObject(obj) {
-				for _, k := range keys {
+				for _, k := range orderDisplayKeys(keys, obj) {
 					fmt.Fprintf(w, "%-14s %v\n", strings.ToUpper(k)+":", obj[k])
 				}
 				return
@@ -253,6 +255,9 @@ func parseJSONArray(raw string) ([]map[string]any, []string) {
 }
 
 func renderTable(w io.Writer, rows []map[string]any, keys []string) {
+	if len(rows) > 0 {
+		keys = orderDisplayKeys(keys, rows[0])
+	}
 	tw := NewTable(w)
 	header := make([]string, len(keys))
 	for i, k := range keys {
@@ -289,6 +294,35 @@ func parseJSONL(lines []string) ([]map[string]any, []string) {
 		rows = append(rows, obj)
 	}
 	return rows, keys
+}
+
+func isMutationOutput(obj map[string]any) bool {
+	_, hasKind := obj["kind"]
+	_, hasAction := obj["action"]
+	return hasKind && hasAction
+}
+
+func orderDisplayKeys(keys []string, obj map[string]any) []string {
+	if !isMutationOutput(obj) {
+		return keys
+	}
+	present := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		present[k] = true
+	}
+	ordered := make([]string, 0, len(keys))
+	for _, k := range mutationOutputKeyOrder {
+		if present[k] {
+			ordered = append(ordered, k)
+			delete(present, k)
+		}
+	}
+	rest := make([]string, 0, len(present))
+	for k := range present {
+		rest = append(rest, k)
+	}
+	slices.Sort(rest)
+	return append(ordered, rest...)
 }
 
 func isFlatObject(obj map[string]any) bool {
