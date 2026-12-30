@@ -524,7 +524,7 @@ Positional id only — no command flags beyond globals.
 | Laptop   | `approve <deployment>/<request-id>` | `approve <deployment>/<execution-id>` |
 | Boundary | `approve <request-id>`              | `approve <execution-id>`              |
 
-Compound **`deployment/`** prefix sets **`--deployment`** for Access routing when `ZOA_API_URL` is unset. In boundary, **`ZOA_API_URL`** selects the **API** Lambda (bare uuid).
+Compound **`deployment/`** on the command line sets **`--deployment`** for laptop Access (SSM → Access Function URL) when `ZOA_API_URL` is unset. The CLI sends only the **bare uuid** in the HTTP path (Function URL + `{id}` routing cannot carry `deployment/uuid` as one segment). In boundary, **`ZOA_API_URL`** selects the **API** Lambda — use a bare **`<request-id>`** / **`<execution-id>`** only.
 
 ### Trusted Actions (API Lambda)
 
@@ -629,7 +629,7 @@ Use `zoa action describe must_gather` for parameters such as `extra_namespaces` 
 
 **Routing:** With **`ZOA_API_URL`** (boundary), omit **`[deployment]`** — the CLI calls the **API** Lambda. On the laptop (no `ZOA_API_URL`), pass **`[deployment]`** from `zoa deployments`, or global **`--deployment`** / **`ZOA_DEPLOYMENT_NAME`** (precedence: positional arg → flag → env; same Access autodiscovery as `zoa session list <deployment>`).
 
-`list` sends **`mine=true`** (your executions; not audited). `history` is the fleet-wide audit view (same filters plus **`--operator`** on `history` only). Laptop **list/history** hit **Access** (`GET /trusted-actions/runs`); Access does not expose `get` / `output` / `download`. Default table includes an **`APPROVAL`** column (`none`, `pending`, `approved`, `rejected`). Shared flags:
+`list` sends **`mine=true`** (your executions; not audited). `history` is the fleet-wide audit view (same filters plus **`--operator`** on `history` only). Laptop **list/history** hit **Access** (`GET /trusted-actions/runs`); Access does not expose `get` / `output` / `download`. Default table includes **`APPROVAL`**, then **`REVIEWER`** and **`REVIEWED_AT`** (UTC `YYYY-MM-DD HH:MM:SS`) after peer approve/reject. **`OPERATOR`** / **`REVIEWER`** use `ShortOperator` when the stored value is an assumed-role ARN (can happen on temporary **direct API** runs from a laptop without a boundary session; normal paths store a human uid). JSON includes raw fields from the API (decode requires a current `zoa` CLI). Shared flags:
 
 | Flag               | Short | Description                                                                                      |
 | ------------------ | ----- | ------------------------------------------------------------------------------------------------ |
@@ -704,7 +704,7 @@ Same catalog flags as `action catalog` / `action describe` for offline mode (`--
 
 #### `breakglass list [deployment]` / `history [deployment]`
 
-Same **deployment** routing as **`action list` / `action history`** (Access on laptop; API in boundary when `ZOA_API_URL` is set).
+Same **deployment** routing as **`action list` / `action history`** (Access on laptop; API in boundary when `ZOA_API_URL` is set). Default table: **`APPROVAL`**, then **`REVIEWER`** and **`REVIEWED_AT`** (same formatting as TA list).
 
 | Flag               | Short | Description                                                        |
 | ------------------ | ----- | ------------------------------------------------------------------ |

@@ -13,6 +13,19 @@ import (
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/output"
 )
 
+func TestListIdentityLabel_WhenAssumedRoleARN_ItShouldReturnSessionName(t *testing.T) {
+	arn := "arn:aws:sts::123:assumed-role/rrp-rc/slopezma"
+	if got := listIdentityLabel(arn); got != "slopezma" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestListIdentityLabel_WhenHumanUID_ItShouldReturnAsIs(t *testing.T) {
+	if got := listIdentityLabel("slopezma"); got != "slopezma" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestFormatParams_WhenEmpty_ItShouldReturnDash(t *testing.T) {
 	result := formatParams(nil)
 	if result != "-" {

@@ -154,7 +154,7 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 
 	type row struct {
 		created, operator, signerARN, sessionID, id, action, params, target string
-		scope, typ, status, approval, rev, class                            string
+		scope, typ, status, approval, reviewer, reviewedAt, rev, class      string
 		reasonStr, total, outBytes                                          string
 		dispatchedAt, completedAt, logBytes                                 string
 	}
@@ -188,8 +188,10 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 		if len(e.Reason) > maxReason {
 			maxReason = len(e.Reason)
 		}
-		if len(e.Operator) > maxOperator {
-			maxOperator = len(e.Operator)
+		operatorLabel := listIdentityLabel(e.Operator)
+		reviewerLabel := listIdentityLabel(e.Reviewer)
+		if len(operatorLabel) > maxOperator {
+			maxOperator = len(operatorLabel)
 		}
 
 		rev := output.Dash(e.Revision)
@@ -199,7 +201,7 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 
 		rows = append(rows, row{
 			created:      output.FormatTimestamp(e.CreatedAt),
-			operator:     e.Operator,
+			operator:     operatorLabel,
 			signerARN:    e.SignerARN,
 			sessionID:    e.SessionID,
 			id:           e.ID,
@@ -210,6 +212,8 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 			typ:          output.Dash(e.Type),
 			status:       e.Status,
 			approval:     executionWorkflowApproval(e.Approval),
+			reviewer:     reviewerLabel,
+			reviewedAt:   formatBreakglassTime(e.ReviewedAt),
 			rev:          rev,
 			class:        output.Dash(e.ExecutionMode),
 			reasonStr:    output.Dash(e.Reason),
@@ -225,9 +229,9 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 
 	if wide {
 		tw := output.NewTable(os.Stdout)
-		fmt.Fprintln(tw, "CREATED_AT\tOPERATOR\tSIGNER_ARN\tSESSION_ID\tID\tACTION\tPARAMS\tTARGET\tSCOPE\tTYPE\tSTATUS\tAPPROVAL\tREV\tMODE\tREASON\tDUR\tOUT\tDISPATCHED_AT\tCOMPLETED_AT\tLOGS")
+		fmt.Fprintln(tw, "CREATED_AT\tOPERATOR\tSIGNER_ARN\tSESSION_ID\tID\tACTION\tPARAMS\tTARGET\tSCOPE\tTYPE\tSTATUS\tAPPROVAL\tREVIEWER\tREVIEWED_AT\tREV\tMODE\tREASON\tDUR\tOUT\tDISPATCHED_AT\tCOMPLETED_AT\tLOGS")
 		for _, r := range rows {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 				r.created,
 				r.operator,
 				r.signerARN,
@@ -240,6 +244,8 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 				r.typ,
 				r.status,
 				r.approval,
+				r.reviewer,
+				r.reviewedAt,
 				r.rev,
 				r.class,
 				r.reasonStr,
@@ -270,10 +276,10 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 	}
 
 	if showOperator {
-		fmtStr := fmt.Sprintf("%%-19s  %%-%ds  %%-36s  %%-%ds  %%-%ds  %%-%ds  %%-9s  %%-6s  %%-10s  %%-9s  %%-7s  %%-6s  %%-%ds  %%-6s  %%s\n",
+		fmtStr := fmt.Sprintf("%%-19s  %%-%ds  %%-36s  %%-%ds  %%-%ds  %%-%ds  %%-9s  %%-6s  %%-10s  %%-9s  %%-12s  %%-19s  %%-7s  %%-6s  %%-%ds  %%-6s  %%s\n",
 			maxOperator, maxAction, maxParams, maxTarget, maxReason)
 		fmt.Fprintf(os.Stdout, fmtStr,
-			"CREATED_AT", "OPERATOR", "ID", "ACTION", "PARAMS", "TARGET", "SCOPE", "TYPE", "STATUS", "APPROVAL", "REV", "MODE", "REASON", "DUR", "OUT")
+			"CREATED_AT", "OPERATOR", "ID", "ACTION", "PARAMS", "TARGET", "SCOPE", "TYPE", "STATUS", "APPROVAL", "REVIEWER", "REVIEWED_AT", "REV", "MODE", "REASON", "DUR", "OUT")
 		for _, r := range rows {
 			fmt.Fprintf(os.Stdout, fmtStr,
 				r.created,
@@ -286,6 +292,8 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 				r.typ,
 				r.status,
 				r.approval,
+				r.reviewer,
+				r.reviewedAt,
 				r.rev,
 				r.class,
 				output.Truncate(r.reasonStr, maxReason),
@@ -296,10 +304,10 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 		return nil
 	}
 
-	fmtStr := fmt.Sprintf("%%-19s  %%-36s  %%-%ds  %%-%ds  %%-%ds  %%-9s  %%-6s  %%-10s  %%-9s  %%-7s  %%-6s  %%-%ds  %%-6s  %%s\n",
+	fmtStr := fmt.Sprintf("%%-19s  %%-36s  %%-%ds  %%-%ds  %%-%ds  %%-9s  %%-6s  %%-10s  %%-9s  %%-12s  %%-19s  %%-7s  %%-6s  %%-%ds  %%-6s  %%s\n",
 		maxAction, maxParams, maxTarget, maxReason)
 	fmt.Fprintf(os.Stdout, fmtStr,
-		"CREATED_AT", "ID", "ACTION", "PARAMS", "TARGET", "SCOPE", "TYPE", "STATUS", "APPROVAL", "REV", "MODE", "REASON", "DUR", "OUT")
+		"CREATED_AT", "ID", "ACTION", "PARAMS", "TARGET", "SCOPE", "TYPE", "STATUS", "APPROVAL", "REVIEWER", "REVIEWED_AT", "REV", "MODE", "REASON", "DUR", "OUT")
 	for _, r := range rows {
 		fmt.Fprintf(os.Stdout, fmtStr,
 			r.created,
@@ -311,6 +319,8 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 			r.typ,
 			r.status,
 			r.approval,
+			r.reviewer,
+			r.reviewedAt,
 			r.rev,
 			r.class,
 			output.Truncate(r.reasonStr, maxReason),
@@ -320,6 +330,17 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 	}
 
 	return nil
+}
+
+// listIdentityLabel renders operator/reviewer in TA list tables. Boundary sessions usually
+// persist a human uid; temporary direct API calls from a laptop use ResolveIdentity on the
+// STS session name, but resolution failures store the full signer ARN — ShortOperator
+// collapses assumed-role ARNs for readable columns (signer_arn stays full in -o wide/json).
+func listIdentityLabel(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return output.ShortOperator(s)
 }
 
 func formatParams(params map[string]string) string {

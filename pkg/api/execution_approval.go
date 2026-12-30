@@ -11,7 +11,7 @@ import (
 )
 
 func (h *Handler) handleExecutionApprove(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	_, id := resolveCompoundResource(r.PathValue("id"))
 	exec, err := h.executionStore.Get(r.Context(), id)
 	if err != nil || exec == nil {
 		writeError(w, http.StatusNotFound, "not_found", "execution not found")
@@ -29,7 +29,7 @@ func (h *Handler) handleExecutionApprove(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) handleExecutionReject(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	_, id := resolveCompoundResource(r.PathValue("id"))
 	exec, err := h.executionStore.Get(r.Context(), id)
 	if err != nil || exec == nil {
 		writeError(w, http.StatusNotFound, "not_found", "execution not found")

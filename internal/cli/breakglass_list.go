@@ -243,12 +243,12 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 	showOperator := listTableShowOperator(wide, mine)
 	tw := output.NewTable(os.Stdout)
 
-	rowHeader := "CREATED\tID\tPROFILE\tTARGET\tSTATUS\tAPPROVAL\tREQUEST_EXPIRES\tGRANT_EXPIRES\tACTIVATIONS\tREASON"
+	rowHeader := "CREATED\tID\tPROFILE\tTARGET\tSTATUS\tAPPROVAL\tREVIEWER\tREVIEWED_AT\tREQUEST_EXPIRES\tGRANT_EXPIRES\tACTIVATIONS\tREASON"
 	if showOperator {
-		rowHeader = "CREATED\tOPERATOR\tID\tPROFILE\tTARGET\tSTATUS\tAPPROVAL\tREQUEST_EXPIRES\tGRANT_EXPIRES\tACTIVATIONS\tREASON"
+		rowHeader = "CREATED\tOPERATOR\tID\tPROFILE\tTARGET\tSTATUS\tAPPROVAL\tREVIEWER\tREVIEWED_AT\tREQUEST_EXPIRES\tGRANT_EXPIRES\tACTIVATIONS\tREASON"
 	}
 	if wide {
-		fmt.Fprintln(tw, rowHeader+"\tREQ_SESSION_ID\tREQ_TASK_ID\tREQ_SIGNER_ARN\tACCOUNT_ID\tEXPIRED_AT\tREVIEWED_AT\tREVIEWER")
+		fmt.Fprintln(tw, rowHeader+"\tREQ_SESSION_ID\tREQ_TASK_ID\tREQ_SIGNER_ARN\tACCOUNT_ID\tEXPIRED_AT")
 	} else {
 		fmt.Fprintln(tw, rowHeader)
 	}
@@ -261,6 +261,8 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 		target := output.Truncate(breakglassTargetCluster(r.TargetCluster), 25)
 		status := breakglassLifecycleStatus(r)
 		approval := breakglassWorkflowApproval(r)
+		reviewerCol := output.Dash(breakglassReviewer(r))
+		reviewedAt := formatBreakglassTime(breakglassReviewedAt(r))
 		reqExp := formatBreakglassTime(r.RequestExpiresAt)
 		grantExp := formatBreakglassTime(r.GrantExpiresAt)
 		activations := breakglassActivationsSummary(r)
@@ -271,34 +273,32 @@ func printBreakglassRequestTable(global *GlobalOptions, list *client.BreakglassR
 
 		if wide {
 			expiredAt := formatBreakglassTime(r.ExpiredAt)
-			reviewedAt := formatBreakglassTime(breakglassReviewedAt(r))
-			reviewerCol := output.Dash(breakglassReviewer(r))
-			row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
-				created, requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
+			row := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
+				created, requestID, profile, target, status, approval, reviewerCol, reviewedAt, reqExp, grantExp, activations, reason,
 			)
 			if showOperator {
-				row = fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
-					created, output.Dash(r.Operator), requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
+				row = fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
+					created, output.Dash(r.Operator), requestID, profile, target, status, approval, reviewerCol, reviewedAt, reqExp, grantExp, activations, reason,
 				)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
 				row,
 				breakglassSessionDisplay(r.ReqSessionID, true),
 				output.Dash(r.ReqTaskID),
 				output.Truncate(breakglassSignerShort(r.ReqSignerARN), 24),
 				output.Dash(r.AccountID),
-				expiredAt, reviewedAt, reviewerCol,
+				expiredAt,
 			)
 			continue
 		}
 
 		if showOperator {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-				created, output.Dash(r.Operator), requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+				created, output.Dash(r.Operator), requestID, profile, target, status, approval, reviewerCol, reviewedAt, reqExp, grantExp, activations, reason,
 			)
 		} else {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-				created, requestID, profile, target, status, approval, reqExp, grantExp, activations, reason,
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+				created, requestID, profile, target, status, approval, reviewerCol, reviewedAt, reqExp, grantExp, activations, reason,
 			)
 		}
 	}

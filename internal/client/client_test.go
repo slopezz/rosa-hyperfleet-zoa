@@ -218,6 +218,33 @@ func TestClientGetExecution(t *testing.T) {
 	})
 }
 
+func TestExecution_WhenAPIIncludesPeerFields_ItShouldUnmarshalReviewerAndReviewedAt(t *testing.T) {
+	raw := `{
+		"id": "e1",
+		"status": "pending",
+		"approval": "approved",
+		"reviewer": "slopezma",
+		"reviewed_at": "2026-12-30T15:20:00.968745978Z"
+	}`
+	var exec Execution
+	if err := json.Unmarshal([]byte(raw), &exec); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if exec.Reviewer != "slopezma" {
+		t.Fatalf("reviewer = %q", exec.Reviewer)
+	}
+	if exec.ReviewedAt != "2026-12-30T15:20:00.968745978Z" {
+		t.Fatalf("reviewed_at = %q", exec.ReviewedAt)
+	}
+	out, err := json.Marshal(exec)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(out), `"reviewer":"slopezma"`) {
+		t.Fatalf("re-marshal dropped reviewer: %s", out)
+	}
+}
+
 func TestClientListExecutions(t *testing.T) {
 	t.Run("When query params provided it should pass them", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

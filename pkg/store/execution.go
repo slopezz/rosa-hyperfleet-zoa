@@ -465,6 +465,13 @@ func (s *DynamoDBExecutionStore) TransitionWithMetadata(ctx context.Context, id 
 		if key == "targetStatusKey" {
 			continue
 		}
+		// Avoid duplicate SET paths (DynamoDB rejects them); switch above owns these on transition.
+		if key == "dispatchedAt" && to == StatusDispatched {
+			continue
+		}
+		if key == "completedAt" && (to == StatusSucceeded || to == StatusFailed || to == StatusTimedOut) {
+			continue
+		}
 		update = update.Set(expression.Name(key), expression.Value(val))
 	}
 	tsKey := executionTargetStatusKeyForTransition(to, now, updates)

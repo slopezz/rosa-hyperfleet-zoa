@@ -413,6 +413,35 @@ func TestDynamoDBExecutionStore_TransitionWithMetadata_WhenSuccess_ItShouldInclu
 	}
 }
 
+func TestDynamoDBExecutionStore_TransitionWithMetadata_WhenDispatchPending_ItShouldSetDispatchedAtOnce(t *testing.T) {
+	var capturedInput *dynamodb.UpdateItemInput
+	mock := &mockDynamoDBAPI{
+		updateItemFn: func(_ context.Context, params *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error) {
+			capturedInput = params
+			return &dynamodb.UpdateItemOutput{}, nil
+		},
+	}
+
+	s := NewExecutionStore(mock, "test-table", 30)
+	now := "2026-12-30T15:00:00.000000000Z"
+	err := s.TransitionWithMetadata(context.Background(), "exec-dispatch", StatusPending, StatusDispatched, map[string]interface{}{
+		"dispatchedAt": now,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if capturedInput == nil {
+		t.Fatal("UpdateItem was not called")
+	}
+	if countAttrNameRefs(capturedInput, "dispatchedAt") != 1 {
+		expr := ""
+		if capturedInput.UpdateExpression != nil {
+			expr = *capturedInput.UpdateExpression
+		}
+		t.Fatalf("expected exactly one dispatchedAt assignment, expression=%q", expr)
+	}
+}
+
 func TestDynamoDBExecutionStore_TransitionWithMetadata_WhenPeerApprovePending_ItShouldSetTargetStatusKeyOnce(t *testing.T) {
 	var capturedInput *dynamodb.UpdateItemInput
 	mock := &mockDynamoDBAPI{

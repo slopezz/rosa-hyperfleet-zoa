@@ -14,6 +14,8 @@ type Execution struct {
 	TargetCluster     string            `json:"target_cluster"`
 	Status            string            `json:"status"`
 	Approval          string            `json:"approval,omitempty"`
+	Reviewer          string            `json:"reviewer,omitempty"`
+	ReviewedAt        string            `json:"reviewed_at,omitempty"`
 	RequestExpiresAt  string            `json:"request_expires_at,omitempty"`
 	DispatchExpiresAt string            `json:"dispatch_expires_at,omitempty"`
 	ExecutionMode     string            `json:"execution_mode,omitempty"`

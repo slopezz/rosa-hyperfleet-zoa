@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +85,32 @@ func TestAccessHandler_WhenExecutionHistory_ItShouldReturnFleetRows(t *testing.T
 	}
 	if int(resp["count"].(float64)) != 2 {
 		t.Errorf("expected count 2, got %v", resp["count"])
+	}
+}
+
+func TestAccessHandler_WhenExecutionList_ItShouldIncludeReviewerFieldsInJSON(t *testing.T) {
+	h := testAccessHandler(&mockSessionStoreAccess{}, &mockTargetStoreAccess{})
+	h.executionStore = &mockExecutionAccessStore{
+		items: []*store.Execution{{
+			ID:                "e1",
+			Operator:          "slopezma",
+			Approval:          store.WorkflowApprovalApproved,
+			Reviewer:          "peer",
+			ReviewedAt:        "2026-12-30T15:20:00.968745978Z",
+			DispatchExpiresAt: "2026-12-30T19:00:00Z",
+		}},
+	}
+
+	rr := doAccessRequest(h, http.MethodGet, "/api/v0/trusted-actions/runs?since=24h", nil, accessHeaders())
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
+	if !strings.Contains(body, `"reviewer":"peer"`) {
+		t.Fatalf("expected reviewer in JSON body, got %s", body)
+	}
+	if !strings.Contains(body, `"reviewed_at":"2026-12-30T15:20:00.968745978Z"`) {
+		t.Fatalf("expected reviewed_at in JSON body, got %s", body)
 	}
 }
 

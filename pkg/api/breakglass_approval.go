@@ -7,7 +7,7 @@ import (
 )
 
 func (h *Handler) handleBreakglassRequestApprove(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	_, id := resolveCompoundResource(r.PathValue("id"))
 	req, err := h.breakglassStore.Get(r.Context(), id)
 	if err != nil || req == nil {
 		writeError(w, http.StatusNotFound, "not_found", "request not found")
@@ -17,7 +17,7 @@ func (h *Handler) handleBreakglassRequestApprove(w http.ResponseWriter, r *http.
 }
 
 func (h *Handler) handleBreakglassRequestReject(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	_, id := resolveCompoundResource(r.PathValue("id"))
 	req, err := h.breakglassStore.Get(r.Context(), id)
 	if err != nil || req == nil {
 		writeError(w, http.StatusNotFound, "not_found", "request not found")

@@ -42,12 +42,12 @@ Laptop (Access): zoa breakglass approve <deployment>/<request-id>
 Boundary (API):  zoa breakglass approve <request-id>`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			global.Deployment = deploymentFromCompound(args[0])
+			preparePeerDecisionClient(global, args[0])
 			c, err := getClient(global)
 			if err != nil {
 				return err
 			}
-			req, err := c.ApproveBreakglass(cmd.Context(), args[0])
+			req, err := c.ApproveBreakglass(cmd.Context(), peerDecisionPathID(args[0]))
 			if err != nil {
 				return err
 			}
@@ -67,12 +67,12 @@ Laptop (Access): zoa breakglass reject <deployment>/<request-id>
 Boundary (API):  zoa breakglass reject <request-id>`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			global.Deployment = deploymentFromCompound(args[0])
+			preparePeerDecisionClient(global, args[0])
 			c, err := getClient(global)
 			if err != nil {
 				return err
 			}
-			req, err := c.RejectBreakglass(cmd.Context(), args[0])
+			req, err := c.RejectBreakglass(cmd.Context(), peerDecisionPathID(args[0]))
 			if err != nil {
 				return err
 			}
