@@ -8,31 +8,34 @@ import (
 )
 
 type Execution struct {
-	ID              string            `json:"id"`
-	Action          string            `json:"action"`
-	RequestedAction string            `json:"requested_action,omitempty"`
-	TargetCluster   string            `json:"target_cluster"`
-	Status          string            `json:"status"`
-	ExecutionMode   string            `json:"execution_mode,omitempty"`
-	Scope           string            `json:"scope"`
-	Type            string            `json:"type"`
-	DryRun          bool              `json:"dry_run"`
-	Force           bool              `json:"force"`
-	Reason          string            `json:"reason,omitempty"`
-	Operator        string            `json:"operator,omitempty"`
-	SignerARN       string            `json:"signer_arn,omitempty"`
-	SessionID       string            `json:"session_id,omitempty"`
-	Revision        string            `json:"revision,omitempty"`
-	Params          map[string]string `json:"params,omitempty"`
-	CreatedAt       *time.Time        `json:"created_at,omitempty"`
-	DispatchedAt    *time.Time        `json:"dispatched_at,omitempty"`
-	CompletedAt     *time.Time        `json:"completed_at,omitempty"`
-	DurationMs      *int64            `json:"duration_ms,omitempty"`
-	OutputBytes     *int64            `json:"output_bytes,omitempty"`
-	LogBytes        *int64            `json:"log_bytes,omitempty"`
-	OutputFormat    string            `json:"output_format,omitempty"`
-	Output          FlexString        `json:"output,omitempty"`
-	Logs            string            `json:"logs,omitempty"`
+	ID                string            `json:"id"`
+	Action            string            `json:"action"`
+	RequestedAction   string            `json:"requested_action,omitempty"`
+	TargetCluster     string            `json:"target_cluster"`
+	Status            string            `json:"status"`
+	Approval          string            `json:"approval,omitempty"`
+	RequestExpiresAt  string            `json:"request_expires_at,omitempty"`
+	DispatchExpiresAt string            `json:"dispatch_expires_at,omitempty"`
+	ExecutionMode     string            `json:"execution_mode,omitempty"`
+	Scope             string            `json:"scope"`
+	Type              string            `json:"type"`
+	DryRun            bool              `json:"dry_run"`
+	Force             bool              `json:"force"`
+	Reason            string            `json:"reason,omitempty"`
+	Operator          string            `json:"operator,omitempty"`
+	SignerARN         string            `json:"signer_arn,omitempty"`
+	SessionID         string            `json:"session_id,omitempty"`
+	Revision          string            `json:"revision,omitempty"`
+	Params            map[string]string `json:"params,omitempty"`
+	CreatedAt         *time.Time        `json:"created_at,omitempty"`
+	DispatchedAt      *time.Time        `json:"dispatched_at,omitempty"`
+	CompletedAt       *time.Time        `json:"completed_at,omitempty"`
+	DurationMs        *int64            `json:"duration_ms,omitempty"`
+	OutputBytes       *int64            `json:"output_bytes,omitempty"`
+	LogBytes          *int64            `json:"log_bytes,omitempty"`
+	OutputFormat      string            `json:"output_format,omitempty"`
+	Output            FlexString        `json:"output,omitempty"`
+	Logs              string            `json:"logs,omitempty"`
 }
 
 // FlexString handles API fields that may be a string, array, or object.
@@ -86,21 +89,26 @@ type DispatchRequest struct {
 }
 
 type DispatchResponse struct {
-	ID              string     `json:"id"`
-	Action          string     `json:"action"`
-	RequestedAction string     `json:"requested_action,omitempty"`
-	TargetCluster   string     `json:"target_cluster"`
-	Operator        string     `json:"operator"`
-	SessionID       string     `json:"session_id,omitempty"`
-	Status          string     `json:"status"`
-	ExecutionMode   string     `json:"execution_mode,omitempty"`
-	Scope           string     `json:"scope"`
-	Type            string     `json:"type"`
-	DryRun          bool       `json:"dry_run"`
-	Force           bool       `json:"force"`
-	Output          FlexString `json:"output,omitempty"`
-	Logs            string     `json:"logs,omitempty"`
-	DurationMs      *int64     `json:"duration_ms,omitempty"`
+	ID                string     `json:"id"`
+	Action            string     `json:"action"`
+	RequestedAction   string     `json:"requested_action,omitempty"`
+	TargetCluster     string     `json:"target_cluster"`
+	Operator          string     `json:"operator"`
+	SessionID         string     `json:"session_id,omitempty"`
+	Status            string     `json:"status"`
+	Approval          string     `json:"approval,omitempty"`
+	ApprovalRequired  bool       `json:"approval_required,omitempty"`
+	ApprovalHint      string     `json:"approval_hint,omitempty"`
+	RequestExpiresAt  string     `json:"request_expires_at,omitempty"`
+	DispatchExpiresAt string     `json:"dispatch_expires_at,omitempty"`
+	ExecutionMode     string     `json:"execution_mode,omitempty"`
+	Scope             string     `json:"scope"`
+	Type              string     `json:"type"`
+	DryRun            bool       `json:"dry_run"`
+	Force             bool       `json:"force"`
+	Output            FlexString `json:"output,omitempty"`
+	Logs              string     `json:"logs,omitempty"`
+	DurationMs        *int64     `json:"duration_ms,omitempty"`
 }
 
 type ActionParam struct {

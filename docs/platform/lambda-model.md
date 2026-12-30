@@ -4,11 +4,11 @@
 
 ZOA deploys **multiple Lambda functions per deployment**:
 
-| Lambda     | Trigger                   | Purpose                                                                                                                            |
-| ---------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **API**    | Function URL (IAM auth)   | CLI requests, sync TAs, streaming downloads (per VPC: RC + each MC)                                                                |
-| **Worker** | EventBridge (`reconciler`, `gc`, `reaper`)      | Reconciler (1m): TA poll/timeout/**peer-window expire**/GC; GC (5m) catch-up; **session reaper** (5m); break-glass expire + RBAC GC. Does **not** dispatch TAs after peer approve. |
-| **Access** | Function URL (IAM auth)   | ZOA boundary session lifecycle, target discovery (RC account, no VPC)                                                              |
+| Lambda     | Trigger                                    | Purpose                                                                                                                                                                            |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **API**    | Function URL (IAM auth)                    | CLI requests, sync TAs, streaming downloads (per VPC: RC + each MC)                                                                                                                |
+| **Worker** | EventBridge (`reconciler`, `gc`, `reaper`) | Reconciler (1m): TA poll/timeout/**peer-window expire**/GC; GC (5m) catch-up; **session reaper** (5m); break-glass expire + RBAC GC. Does **not** dispatch TAs after peer approve. |
+| **Access** | Function URL (IAM auth)                    | ZOA boundary session lifecycle, target discovery (RC account, no VPC)                                                                                                              |
 
 API, Worker, and Access use the **same container image** (`zoa-lambda`), differentiated by the `HANDLER_MODE` environment variable (`api`, `worker`, `access`).
 
@@ -46,9 +46,9 @@ Phase order, DynamoDB tables, and per-step behavior for all worker routes: **[Wo
 
 ## TA execution placement
 
-| Catalog `approval` | Create / dispatch | Worker role |
-| ------------------ | ----------------- | ----------- |
-| `none`             | API dispatches on first `zoa action run` (sync in-request or async Job) | Poll Jobs, timeout `dispatched`, GC |
+| Catalog `approval` | Create / dispatch                                                                                           | Worker role                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `none`             | API dispatches on first `zoa action run` (sync in-request or async Job)                                     | Poll Jobs, timeout `dispatched`, GC                                                                             |
 | Peer object        | API create → peer approve (no run); **operator** later **`zoa action run <uuid>`** on API triggers dispatch | Until dispatch: **`expireApprovalExecutions`** only. After `status=dispatched`: poll/timeout/GC (not dispatch). |
 
 ### Concurrency Model
@@ -113,13 +113,13 @@ No STS AssumeRole needed for data access — policies are on the resources thems
 
 ## Design Decisions
 
-| Decision                | Rationale                                                                 |
-| ----------------------- | ------------------------------------------------------------------------- |
-| Scheduled Worker ticks  | Reconciler/GC/reaper per VPC only — poll async Jobs, timeout `dispatched`, expire peer/dispatch windows, GC. **Never** starts TA runs after approve. |
+| Decision                | Rationale                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scheduled Worker ticks  | Reconciler/GC/reaper per VPC only — poll async Jobs, timeout `dispatched`, expire peer/dispatch windows, GC. **Never** starts TA runs after approve.                          |
 | Peer TA dispatch        | **Human step only:** requesting operator runs **`zoa action run <execution-uuid>`** on the **API** (boundary). Approve/reject only flip `approval`; Worker does not dispatch. |
-| Reserved concurrency    | Prevents noisy-neighbor issues; caps cost                                 |
-| 300s Lambda timeout     | Gives 295s for code; handles slow TAs without hitting AWS 900s limit      |
-| Same binary             | Zero divergence; route by env var + event payload                         |
-| Access via Function URL | IAM auth without API Gateway; SSM publishes URL for CLI discovery         |
-| EMF metrics             | CW Exporter already scrapes CloudWatch; EMF is zero-config                |
-| SQS DLQ                 | Catch failures from EventBridge-triggered Worker invocations              |
+| Reserved concurrency    | Prevents noisy-neighbor issues; caps cost                                                                                                                                     |
+| 300s Lambda timeout     | Gives 295s for code; handles slow TAs without hitting AWS 900s limit                                                                                                          |
+| Same binary             | Zero divergence; route by env var + event payload                                                                                                                             |
+| Access via Function URL | IAM auth without API Gateway; SSM publishes URL for CLI discovery                                                                                                             |
+| EMF metrics             | CW Exporter already scrapes CloudWatch; EMF is zero-config                                                                                                                    |
+| SQS DLQ                 | Catch failures from EventBridge-triggered Worker invocations                                                                                                                  |

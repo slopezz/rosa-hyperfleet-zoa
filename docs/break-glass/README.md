@@ -34,7 +34,7 @@ Offline hints: `/home/sre/.claude/ZOA_BREAKGLASS_PROFILES.md` (rendered at task 
 
 Shipped profiles require **peer approval** (`authorization` with peer `checks`). Create leaves **`status=pending`**, **`approval=pending`** — **no activate on approve**. A peer approves from the laptop; the **requesting operator** then **`zoa breakglass activate <id>`** on the boundary.
 
-**`--wait` on `request` or `get` never calls activate** — it polls the **approval** outcome (and lifecycle) only. After **`approval=approved`**, run **`activate`** yourself when ready ([approval workflow](../platform/approval-workflow.md#break-glass-row-status-vs-approval-implemented)).
+**`--wait-approval` on `request` or `get` never calls activate** — it polls the **approval** column until the peer decides. After **`approval=approved`**, run **`activate`** yourself when ready ([approval workflow](../platform/approval-workflow.md)). Flag **`--wait`** is a deprecated alias (stderr warning).
 
 ```bash
 # Discovery
@@ -45,8 +45,8 @@ zoa breakglass describe kube_write
 zoa breakglass request kube_write --reason ROSAENG-1234
 
 # Optional: wait for peer approval decision (does not activate)
-zoa breakglass get <request-id> --wait
-# stderr: ✓ active (Ns)  stdout: STATUS active, APPROVAL approved, GRANT_EXP …
+zoa breakglass get <request-id> --wait-approval
+# stderr: ✓ approved (Ns)  stdout: STATUS pending, APPROVAL approved, GRANT_EXP … — then activate
 
 # Arm credentials (same ECS task that created the request)
 zoa breakglass activate <request-id>
@@ -56,15 +56,15 @@ kubectl get pods -A   # or aws …
 zoa breakglass activate <request-id>
 ```
 
-| Step             | Where                   | Command                                                          |
-| ---------------- | ----------------------- | ---------------------------------------------------------------- |
-| Discover         | Boundary                | `zoa breakglass catalog`, `zoa breakglass describe <profile>`    |
-| Request          | Boundary                | `zoa breakglass request <profile> --reason TICKET`               |
-| Wait for approve | Boundary                | `zoa breakglass get <id> --wait` (or `request … --wait`)         |
-| Peer approve     | Laptop                  | `zoa breakglass approve <deployment>/<request-id>`               |
-| Activate         | Boundary (creator task) | `zoa breakglass activate <id>` → stock `kubectl` / `aws`         |
-| Refresh creds    | Boundary                | `zoa breakglass activate <same-id>` again before cred TTL        |
-| Forensics        | Laptop / AWS            | [Evidence](evidence.md)                                          |
+| Step             | Where                   | Command                                                                    |
+| ---------------- | ----------------------- | -------------------------------------------------------------------------- |
+| Discover         | Boundary                | `zoa breakglass catalog`, `zoa breakglass describe <profile>`              |
+| Request          | Boundary                | `zoa breakglass request <profile> --reason TICKET`                         |
+| Wait for approve | Boundary                | `zoa breakglass get <id> --wait-approval` (or `request … --wait-approval`) |
+| Peer approve     | Laptop                  | `zoa breakglass approve <deployment>/<request-id>`                         |
+| Activate         | Boundary (creator task) | `zoa breakglass activate <id>` → stock `kubectl` / `aws`                   |
+| Refresh creds    | Boundary                | `zoa breakglass activate <same-id>` again before cred TTL                  |
+| Forensics        | Laptop / AWS            | [Evidence](evidence.md)                                                    |
 
 **Activate binding:** only the boundary task that created the request may activate (`creatorTaskId` match). **Target binding:** grant `target_cluster` must match the API Lambda’s `TARGET_CLUSTER` (**403 `target_mismatch`** otherwise). Request and activate on the **same** target VPC (RC grant → RC boundary; MC grant → that MC’s boundary).
 

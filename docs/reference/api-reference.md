@@ -2,10 +2,10 @@
 
 ZOA exposes its APIs through **two Lambda Function URLs**, each serving a different operational plane:
 
-| Lambda     | `HANDLER_MODE` | Caller                                | Purpose                                                                        |
-| ---------- | -------------- | ------------------------------------- | ------------------------------------------------------------------------------ |
-| **Access** | `access`       | SRE laptop (via SSM autodiscovery)    | Session lifecycle, targets; break-glass approve/reject (`{deployment}/{id}`)   |
-| **API**    | `api`          | Boundary task (`ZOA_API_URL` env var) | Trusted Actions, break-glass, runs, audit; break-glass approve/reject (`{id}`) |
+| Lambda     | `HANDLER_MODE` | Caller                                | Purpose                                                                                                      |
+| ---------- | -------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Access** | `access`       | SRE laptop (via SSM autodiscovery)    | Sessions, targets; TA + break-glass **list/history**; peer **approve/reject** (`{deployment}/{id}` on TA/BG) |
+| **API**    | `api`          | Boundary task (`ZOA_API_URL` env var) | TA run/dispatch, break-glass request/activate, runs CRUD, audit; peer **approve/reject** (bare `{id}`)       |
 
 Both share the same `/api/v0` prefix, error envelope, and authentication model. Health and version endpoints are available on both.
 
@@ -77,15 +77,17 @@ Served by the Access Lambda (`HANDLER_MODE=access`) in the RC account (no VPC at
 
 Same query vocabulary as the **API** Lambda (`mine`, `approval`, `operator`, `since`, …). **`history`** omits `mine=true` (fleet-wide, audited). **`list`** sends `mine=true` (operator-scoped, not audited) — useful on the laptop while waiting for peer approval without a boundary session.
 
-| Method | Path                                  | Description                                                                                      |
-| ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `GET`  | `/api/v0/trusted-actions/runs`      | List TA executions (requires `EXECUTION_TABLE` on Access)                                        |
-| `GET`  | `/api/v0/breakglass/requests`         | List break-glass requests                                                                        |
-| `POST` | `/api/v0/breakglass/requests/{id}/approve`   | Approve pending break-glass (compound `{deployment}/{request-id}`)                      |
-| `POST` | `/api/v0/breakglass/requests/{id}/reject`    | Reject pending break-glass                                                                |
-| `POST` | `/api/v0/trusted-actions/runs/{id}/approve`  | Approve pending TA (compound `{deployment}/{execution-id}`)                               |
-| `POST` | `/api/v0/trusted-actions/runs/{id}/reject`   | Reject pending TA                                                                         |
-| `POST` | `/api/v0/trusted-actions/runs/{id}/dispatch` | Dispatch approved execution (operator; boundary API today)                              |
+| Method | Path                                         | Description                                                                                                      |
+| ------ | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v0/trusted-actions/runs`               | List TA executions (`EXECUTION_TABLE` + `dynamodb:Query` on `date-bucket-index`, same as break-glass list)       |
+| `GET`  | `/api/v0/breakglass/requests`                | List break-glass requests                                                                                        |
+| `POST` | `/api/v0/breakglass/requests/{id}/approve`   | Approve pending break-glass (compound `{deployment}/{request-id}`)                                               |
+| `POST` | `/api/v0/breakglass/requests/{id}/reject`    | Reject pending break-glass                                                                                       |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/approve`  | Approve pending TA (compound `{deployment}/{execution-id}`)                                                      |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/reject`   | Reject pending TA                                                                                                |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/dispatch` | Dispatch approved execution (operator; **API** Lambda today — same as `POST …/{action}/run` with execution uuid) |
+
+On **Access**, `{id}` in approve/reject paths is **compound** `deployment/execution-uuid` so the handler can validate deployment routing. On **API**, `{id}` is the execution uuid only.
 
 See [approval-workflow.md](../platform/approval-workflow.md).
 
@@ -320,9 +322,9 @@ Served on the **API Lambda** in each target VPC (`BREAKGLASS_TABLE` required). I
 | `POST` | `/api/v0/breakglass/requests/{id}/activate`  | Provision kube/AWS creds for **this Lambda's target only**                      |
 | `POST` | `/api/v0/breakglass/requests/{id}/approve`   | Peer approve (`approval=approved`, `status` stays `pending` until activate)     |
 | `POST` | `/api/v0/breakglass/requests/{id}/reject`    | Peer reject (`status=rejected`)                                                 |
-| `POST` | `/api/v0/trusted-actions/runs/{id}/approve`  | Peer approve TA execution                                                       |
-| `POST` | `/api/v0/trusted-actions/runs/{id}/reject`   | Peer reject TA execution                                                        |
-| `POST` | `/api/v0/trusted-actions/runs/{id}/dispatch` | Operator dispatch after approve (or use `POST …/trusted-actions/{uuid}/run`)    |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/approve`  | Peer approve (`approval=approved`; `status` stays `pending` until dispatch)     |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/reject`   | Peer reject (`status=rejected`, `approval=rejected`)                            |
+| `POST` | `/api/v0/trusted-actions/runs/{id}/dispatch` | Operator dispatch after approve (or `POST …/trusted-actions/{uuid}/run` alias)  |
 
 **List semantics:** `GET …/requests?mine=true` returns only the authenticated operator's rows (CLI `zoa breakglass list`; **not** audited). Without `mine=true`, cross-operator history (`breakglass_history`; audited). Optional `?target=` filters `target_cluster`. **Default (no `target`)** returns **all targets** in the deployment table (RC + MCs) — filter on the CLI with `-t` when your boundary session is on one MC.
 
@@ -456,6 +458,24 @@ Execute a Trusted Action. Called from inside the boundary via `zoa action run`.
 }
 ```
 
+### Response (peer-gated create — awaiting approval)
+
+Write TAs with peer approval start **`status=pending`**, **`approval=pending`** (no dispatch yet):
+
+```json
+{
+  "id": "269d6cf3-5b41-4c49-8a14-e9cfaed12cf1",
+  "status": "pending",
+  "approval": "pending",
+  "executed_action": "reboot_rds_instance",
+  "execution_mode": "sync",
+  "request_expires_at": "2026-12-31T13:51:45.000000000Z",
+  "approval_hint": "zoa action approve eph-regional/269d6cf3-5b41-4c49-8a14-e9cfaed12cf1"
+}
+```
+
+After peer approve, **`approval=approved`** and **`status` stays `pending`** until the operator dispatches (`zoa action run <uuid>` or `POST …/runs/{id}/dispatch`).
+
 ### Error Responses
 
 | Code | Reason                              | Description                                                   |
@@ -496,18 +516,26 @@ Get execution details.
   "completed_at": "2026-08-17T10:08:29.456Z",
   "duration_ms": 333,
   "output_bytes": 883,
-  "log_bytes": 1024
+  "log_bytes": 1024,
+  "approval": "none",
+  "request_expires_at": "",
+  "dispatch_expires_at": ""
 }
 ```
 
+Peer-gated rows include **`approval`** (`pending` \| `approved` \| `rejected`), **`request_expires_at`** while `approval=pending`, **`dispatch_expires_at`** after approve, and **`reviewer`** / **`reviewed_at`** when reviewed.
+
 ### Statuses
 
-| Status       | Meaning                       |
-| ------------ | ----------------------------- |
-| `dispatched` | Created, awaiting execution   |
-| `succeeded`  | Completed successfully        |
-| `failed`     | Execution failed (check logs) |
-| `timed_out`  | Exceeded timeout deadline     |
+| Status       | Meaning                                               |
+| ------------ | ----------------------------------------------------- |
+| `pending`    | Created; peer window and/or post-approve pre-dispatch |
+| `dispatched` | Dispatched, worker/sync path running                  |
+| `succeeded`  | Completed successfully                                |
+| `failed`     | Execution failed (check logs)                         |
+| `timed_out`  | Exceeded timeout deadline                             |
+| `rejected`   | Peer rejected (`approval=rejected`)                   |
+| `expired`    | Peer or dispatch window elapsed without dispatch      |
 
 ---
 
@@ -517,20 +545,22 @@ List executions with optional filters. **`mine=true`** scopes to the authenticat
 
 ### Query Parameters
 
-| Param             | Type   | Description                                                    |
-| ----------------- | ------ | -------------------------------------------------------------- |
-| `mine`            | string | `true` for caller's executions only (`zoa action list`)        |
-| `operator`        | string | Filter operator (**history** only; forbidden with `mine=true`) |
-| `status`          | string | Filter by status                                               |
-| `action`          | string | Filter by action name                                          |
-| `target`          | string | Filter by target cluster                                       |
-| `scope`           | string | `kube` or `aws`                                                |
-| `type`            | string | `read` or `write`                                              |
-| `execution_mode`  | string | `sync` or `async`                                              |
-| `dry_run`         | string | `true` — dry-run executions only                               |
-| `force`           | string | `true` — forced executions only                                |
-| `since` / `until` | string | Time window (duration, date, or RFC3339; same as session list) |
-| `limit`           | int    | Max results (default 50, max 200)                              |
+| Param             | Type   | Description                                                          |
+| ----------------- | ------ | -------------------------------------------------------------------- |
+| `mine`            | string | `true` for caller's executions only (`zoa action list`)              |
+| `operator`        | string | Filter operator (**history** only; forbidden with `mine=true`)       |
+| `status`          | string | Filter by lifecycle status (`pending`, `dispatched`, `succeeded`, …) |
+| `approval`        | string | Workflow: `none`, `pending`, `approved`, `rejected`                  |
+| `reviewer`        | string | Filter by peer reviewer uid                                          |
+| `action`          | string | Filter by action name                                                |
+| `target`          | string | Filter by target cluster                                             |
+| `scope`           | string | `kube` or `aws`                                                      |
+| `type`            | string | `read` or `write`                                                    |
+| `execution_mode`  | string | `sync` or `async`                                                    |
+| `dry_run`         | string | `true` — dry-run executions only                                     |
+| `force`           | string | `true` — forced executions only                                      |
+| `since` / `until` | string | Time window (duration, date, or RFC3339; same as session list)       |
+| `limit`           | int    | Max results (default 50, max 200)                                    |
 
 ---
 
@@ -639,18 +669,18 @@ List break-glass requests.
 
 ### Query Parameters
 
-| Param           | Type   | Description                                                            |
-| --------------- | ------ | ---------------------------------------------------------------------- |
-| `mine`          | bool   | `true` — caller's requests only (required for self-service list)       |
-| `target`        | string | Filter `target_cluster`                                                |
-| `profile`       | string | Filter profile name                                                    |
-| `status`        | string | Lifecycle: `pending`, `active`, `expired`, `denied` (omit = no filter) |
-| `approval`      | string | Workflow: `pending`, `approved`, `rejected` (omit = no filter)         |
-| `operator`      | string | Filter operator (history only; forbidden with `mine=true`)             |
-| `reviewer`      | string | Peer approver                                                          |
-| `since`         | string | `created_at` lower bound (RFC3339 or relative)                         |
-| `until`         | string | `created_at` upper bound                                               |
-| `limit`         | int    | Max rows (default 50, cap 200)                                         |
+| Param      | Type   | Description                                                            |
+| ---------- | ------ | ---------------------------------------------------------------------- |
+| `mine`     | bool   | `true` — caller's requests only (required for self-service list)       |
+| `target`   | string | Filter `target_cluster`                                                |
+| `profile`  | string | Filter profile name                                                    |
+| `status`   | string | Lifecycle: `pending`, `active`, `expired`, `denied` (omit = no filter) |
+| `approval` | string | Workflow: `pending`, `approved`, `rejected` (omit = no filter)         |
+| `operator` | string | Filter operator (history only; forbidden with `mine=true`)             |
+| `reviewer` | string | Peer approver                                                          |
+| `since`    | string | `created_at` lower bound (RFC3339 or relative)                         |
+| `until`    | string | `created_at` upper bound                                               |
+| `limit`    | int    | Max rows (default 50, cap 200)                                         |
 
 ---
 
@@ -690,7 +720,7 @@ All errors use the shared envelope: `{ "error": { "code": "<reason>", "message":
 | ------------------- | ---- | ---------------------------------------------------------------------------------- |
 | `not_found`         | 404  | Unknown request id                                                                 |
 | `grant_not_active`  | 410  | `status=rejected` or `expired` (no longer activatable)                             |
-| `approval_pending`  | 409  | `approval=pending` — peer approve first                                          |
+| `approval_pending`  | 409  | `approval=pending` — peer approve first                                            |
 | `invalid_status`    | 409  | Lifecycle not `pending` or `active`                                                |
 | `not_approved`      | 409  | `approval` ≠ `approved`                                                            |
 | `grant_too_short`   | 409  | Remaining grant time below minimum for kube (10m) or aws (15m) credential issuance |
@@ -701,16 +731,16 @@ All errors use the shared envelope: `{ "error": { "code": "<reason>", "message":
 
 ### Approve / reject (Access or API Lambda)
 
-| Code                  | HTTP | When                                                 |
-| --------------------- | ---- | ---------------------------------------------------- |
-| `invalid_request`     | 400  | Missing id                                           |
-| `deployment_mismatch` | 400  | Compound id deployment ≠ Access deployment           |
-| `not_found`           | 404  | No break-glass or TA row for the pillar route        |
-| `invalid_status`      | 409  | Not `pending`                                        |
-| `request_expired`     | 410  | Past `request_expires_at` while still pending        |
-| `self_approval_not_allowed` | 403  | Requester cannot approve own row (tier / policy)     |
-| `policy_denied`       | 403  | Rego denied reviewer (directory, title, root chain, …) |
-| `unauthorized`        | 401  | Could not resolve approver identity                  |
+| Code                        | HTTP | When                                                   |
+| --------------------------- | ---- | ------------------------------------------------------ |
+| `invalid_request`           | 400  | Missing id                                             |
+| `deployment_mismatch`       | 400  | Compound id deployment ≠ Access deployment             |
+| `not_found`                 | 404  | No break-glass or TA row for the pillar route          |
+| `invalid_status`            | 409  | Not `pending`                                          |
+| `request_expired`           | 410  | Past `request_expires_at` while still pending          |
+| `self_approval_not_allowed` | 403  | Requester cannot approve own row (tier / policy)       |
+| `policy_denied`             | 403  | Rego denied reviewer (directory, title, root chain, …) |
+| `unauthorized`              | 401  | Could not resolve approver identity                    |
 
 Approve/reject bodies are **empty** (no comment / `decision_note`). TA uses the same pillar routes as break-glass with execution ids (`…/trusted-actions/runs/{id}/approve|reject`).
 

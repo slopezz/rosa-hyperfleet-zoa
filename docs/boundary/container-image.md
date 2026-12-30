@@ -16,11 +16,11 @@ Red Hat [Hardened Images / Hummingbird](https://source.redhat.com/groups/public/
 
 **`zoa-boundary`** is an **SRE toolbox** (ECS Exec shell, operators, multiple CLIs, `microdnf` packages, checksum-verified downloads at image build). That profile matches **UBI**, not a shipped `hi/*` runtime. **`zoa-lambda`** and **`zoa-runner`** are single-process Go services and use **`hi/go:latest-fips-builder`** + **`hi/go:latest-fips`**.
 
-| Red Hat guidance (Table 1) | Hardened Images | UBI | ZOA |
-| -------------------------- | --------------- | --- | --- |
-| Typical use case           | Production microservices, static workloads | General deploy, **interactive debugging**, **dynamic builds** | HI: lambda, runner. **UBI: boundary** |
-| Package manager at runtime | No              | `dnf` / `microdnf` | Boundary installs `util-linux`, `jq`, … via `microdnf` |
-| Attack surface             | Minimal         | Standard utilities included | Boundary needs those utilities by design |
+| Red Hat guidance (Table 1) | Hardened Images                            | UBI                                                           | ZOA                                                    |
+| -------------------------- | ------------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------ |
+| Typical use case           | Production microservices, static workloads | General deploy, **interactive debugging**, **dynamic builds** | HI: lambda, runner. **UBI: boundary**                  |
+| Package manager at runtime | No                                         | `dnf` / `microdnf`                                            | Boundary installs `util-linux`, `jq`, … via `microdnf` |
+| Attack surface             | Minimal                                    | Standard utilities included                                   | Boundary needs those utilities by design               |
 
 **UBI is the chosen base** for boundary given Red Hat’s toolbox guidance and the RPM/`microdnf` layout in `Containerfile.boundary`.
 

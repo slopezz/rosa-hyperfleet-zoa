@@ -17,10 +17,10 @@ TTL attribute: **`ttl`** (Unix epoch), set on write from **`DYNAMODB_TTL_DAYS`**
 
 ### Executions — GSIs
 
-| GSI                   | Keys                                                              | Used by                                                                   |
-| --------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| GSI                   | Keys                                                              | Used by                                                                                                                             |
+| --------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `target-status-index` | PK `targetCluster`, SK `targetStatusKey` (`{status}#{timestamp}`) | Reconciler/GC: `dispatched` (poll, timeout), `pending` (peer/dispatch **expire**); concurrency limiter counts **`dispatched` only** |
-| `date-bucket-index`   | PK `dateBucket` (`YYYY-MM-DD`), SK `createdAt`                    | `zoa action list` / `zoa action history`, write cooldown (today’s bucket) |
+| `date-bucket-index`   | PK `dateBucket` (`YYYY-MM-DD`), SK `createdAt`                    | `zoa action list` / `zoa action history`, write cooldown (today’s bucket)                                                           |
 
 ### Audit — GSIs
 
@@ -61,28 +61,28 @@ TTL attribute: **`ttl`** (Unix epoch), set on write from **`DYNAMODB_TTL_DAYS`**
 
 **API** writes rows at `request`; lifecycle **`status`** (`pending`, `active`, `expired`, `denied`, …) is distinct from workflow **`approval`** (`pending`, `approved`, `rejected`). Worker lifecycle reconcile and `target-status-index` queries use **`status` only** — see [approval workflow](approval-workflow.md).
 
-| Attribute (Dynamo) | JSON                 | Purpose                                                                               |
-| ------------------ | -------------------- | ------------------------------------------------------------------------------------- |
-| `requestId`        | `id`                 | UUID at create — table PK                                                             |
-| `operator`         | `operator`           | Human at request (identity bridge attribution)                                        |
-| `targetCluster`    | `target_cluster`     | MC/RC target — GSI **`target-status-index`** PK                                       |
-| `targetStatusKey`  | —                    | GSI sort key; see suffix rules below                                                  |
-| `status`           | `status`             | Grant lifecycle (TTL + worker reconcile / GC)                                         |
+| Attribute (Dynamo) | JSON                 | Purpose                                                                                     |
+| ------------------ | -------------------- | ------------------------------------------------------------------------------------------- |
+| `requestId`        | `id`                 | UUID at create — table PK                                                                   |
+| `operator`         | `operator`           | Human at request (identity bridge attribution)                                              |
+| `targetCluster`    | `target_cluster`     | MC/RC target — GSI **`target-status-index`** PK                                             |
+| `targetStatusKey`  | —                    | GSI sort key; see suffix rules below                                                        |
+| `status`           | `status`             | Grant lifecycle (TTL + worker reconcile / GC)                                               |
 | `approval`         | `approval`           | Peer workflow: `pending` → `approved` / `rejected` (shipped BG profiles are peer at create) |
-| `requestExpiresAt` | `request_expires_at` | Pending grant window end                                                              |
-| `grantExpiresAt`   | `grant_expires_at`   | Active grant window end (post-approve)                                                |
-| `cleaned`          | `cleaned`            | Worker set after kube RBAC teardown for expired grants                                |
-| `dateBucket`       | —                    | `YYYY-MM-DD` from `createdAt` for list/history                                        |
-| `reqSessionId`     | `req_session_id`     | Boundary session at request create                                                    |
-| `reqTaskId`        | `req_task_id`        | Boundary ECS task id at request create                                                |
-| `reqSignerARN`     | `req_signer_arn`     | Identity-bridge signer at request create                                              |
+| `requestExpiresAt` | `request_expires_at` | Pending grant window end                                                                    |
+| `grantExpiresAt`   | `grant_expires_at`   | Active grant window end (post-approve)                                                      |
+| `cleaned`          | `cleaned`            | Worker set after kube RBAC teardown for expired grants                                      |
+| `dateBucket`       | —                    | `YYYY-MM-DD` from `createdAt` for list/history                                              |
+| `reqSessionId`     | `req_session_id`     | Boundary session at request create                                                          |
+| `reqTaskId`        | `req_task_id`        | Boundary ECS task id at request create                                                      |
+| `reqSignerARN`     | `req_signer_arn`     | Identity-bridge signer at request create                                                    |
 
 #### Break-glass — GSIs
 
-| GSI                   | Keys                                                              | Used by                                                                                                                                                        |
-| --------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GSI                   | Keys                                                              | Used by                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `target-status-index` | PK `targetCluster`, SK `targetStatusKey` (`{status}#{timestamp}`) | Worker **`expireApprovalBreakglass`** (`pending`, `active`), **`garbageCollectBreakglass`** (`expired`) per `TARGET_CLUSTER` ([worker routes](worker-routes.md)) |
-| `date-bucket-index`   | PK `dateBucket`, SK `createdAt`                                   | API **`ListAll`** / **`ListByOperator`** — `zoa breakglass list` / `history` (`pkg/store/breakglass.go`)                                                       |
+| `date-bucket-index`   | PK `dateBucket`, SK `createdAt`                                   | API **`ListAll`** / **`ListByOperator`** — `zoa breakglass list` / `history` (`pkg/store/breakglass.go`)                                                         |
 
 **`targetStatusKey` suffix rules** (`BreakglassTargetStatusKey` in `pkg/store/breakglass.go`):
 

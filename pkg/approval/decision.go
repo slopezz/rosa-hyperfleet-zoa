@@ -125,7 +125,7 @@ func (e *Engine) ApproveExecution(ctx context.Context, ex store.ExecutionStore, 
 		"reviewer":          reviewer,
 		"reviewedAt":        now.Format(time.RFC3339Nano),
 		"dispatchExpiresAt": dispatchRFC,
-		"targetStatusKey":   pendingTargetStatusKey(dispatchRFC),
+		"targetStatusKey":   store.ExecutionTargetStatusKey(store.StatusPending, dispatchRFC),
 	}
 	return ex.TransitionWithMetadata(ctx, exec.ID, store.StatusPending, store.StatusPending, updates)
 }
@@ -148,10 +148,6 @@ func (e *Engine) RejectExecution(ctx context.Context, ex store.ExecutionStore, e
 		"reviewedAt": now.Format(time.RFC3339Nano),
 	}
 	return ex.TransitionWithMetadata(ctx, exec.ID, store.StatusPending, store.StatusRejected, updates)
-}
-
-func pendingTargetStatusKey(expiresRFC string) string {
-	return string(store.StatusPending) + "#" + expiresRFC
 }
 
 func (e *Engine) authorizePeer(ctx context.Context, operator, reviewer string, peer PeerSpec) error {

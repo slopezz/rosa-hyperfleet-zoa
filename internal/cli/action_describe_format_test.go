@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/parambind"
@@ -42,6 +43,25 @@ func catalogActionToClient(name string) *client.Action {
 		})
 	}
 	return out
+}
+
+func TestPrintDescribeHuman_RebootRDS_ItShouldPutAuthorizationAfterOperationalFields(t *testing.T) {
+	action := catalogActionToClient("reboot_rds_instance")
+	if action == nil {
+		t.Fatal("reboot_rds_instance not in catalog")
+	}
+	var buf bytes.Buffer
+	printDescribeHuman(action, &buf)
+	out := buf.String()
+	dryRun := strings.Index(out, "DRY-RUN:")
+	auth := strings.Index(out, "AUTHORIZATION:")
+	run := strings.Index(out, "RUN (global flags")
+	if dryRun < 0 || auth < 0 || run < 0 {
+		t.Fatalf("expected DRY-RUN, AUTHORIZATION, and RUN sections, got:\n%s", out)
+	}
+	if !(dryRun < auth && auth < run) {
+		t.Fatalf("want DRY-RUN < AUTHORIZATION < RUN, got positions %d, %d, %d:\n%s", dryRun, auth, run, out)
+	}
 }
 
 func TestPrintDescribeHuman_GetResource_ItShouldMentionGetSecret(t *testing.T) {

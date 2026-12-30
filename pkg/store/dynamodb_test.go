@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -410,6 +411,73 @@ func TestDynamoDBExecutionStore_TransitionWithMetadata_WhenSuccess_ItShouldInclu
 	if key.Value != "exec-1" {
 		t.Errorf("expected key 'exec-1', got %q", key.Value)
 	}
+}
+
+func TestDynamoDBExecutionStore_TransitionWithMetadata_WhenPeerApprovePending_ItShouldSetTargetStatusKeyOnce(t *testing.T) {
+	var capturedInput *dynamodb.UpdateItemInput
+	mock := &mockDynamoDBAPI{
+		updateItemFn: func(_ context.Context, params *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error) {
+			capturedInput = params
+			return &dynamodb.UpdateItemOutput{}, nil
+		},
+	}
+
+	dispatchRFC := "2026-12-31T12:00:00.000000000Z"
+	wantTSK := ExecutionTargetStatusKey(StatusPending, dispatchRFC)
+	s := NewExecutionStore(mock, "test-table", 30)
+	err := s.TransitionWithMetadata(context.Background(), "exec-peer", StatusPending, StatusPending, map[string]interface{}{
+		"approval":          WorkflowApprovalApproved,
+		"reviewer":          "bob",
+		"reviewedAt":        "2026-12-30T12:00:00.000000000Z",
+		"dispatchExpiresAt": dispatchRFC,
+		"targetStatusKey":   wantTSK,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if capturedInput == nil {
+		t.Fatal("UpdateItem was not called")
+	}
+	if countAttrNameRefs(capturedInput, "targetStatusKey") != 1 {
+		expr := ""
+		if capturedInput.UpdateExpression != nil {
+			expr = *capturedInput.UpdateExpression
+		}
+		t.Fatalf("expected exactly one targetStatusKey assignment, expression=%q names=%v", expr, capturedInput.ExpressionAttributeNames)
+	}
+	if !updateExpressionSetsValue(capturedInput.ExpressionAttributeValues, wantTSK) {
+		t.Errorf("expected targetStatusKey value %q in expression values", wantTSK)
+	}
+}
+
+func countAttrNameRefs(input *dynamodb.UpdateItemInput, attr string) int {
+	if input == nil || input.ExpressionAttributeNames == nil {
+		return 0
+	}
+	var placeholder string
+	for ph, name := range input.ExpressionAttributeNames {
+		if name == attr {
+			placeholder = ph
+			break
+		}
+	}
+	if placeholder == "" {
+		return 0
+	}
+	expr := ""
+	if input.UpdateExpression != nil {
+		expr = *input.UpdateExpression
+	}
+	return strings.Count(expr, placeholder)
+}
+
+func updateExpressionSetsValue(values map[string]types.AttributeValue, want string) bool {
+	for _, av := range values {
+		if s, ok := av.(*types.AttributeValueMemberS); ok && s.Value == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestDynamoDBExecutionStore_QueryByStatusAndClass_WhenSuccess_ItShouldFilterByClass(t *testing.T) {

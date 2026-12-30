@@ -191,24 +191,40 @@ func (c *Client) ActivateBreakglass(ctx context.Context, id string) (*Breakglass
 	return &resp, nil
 }
 
-func (c *Client) ApproveBreakglass(ctx context.Context, compoundOrID string) error {
+func (c *Client) ApproveBreakglass(ctx context.Context, compoundOrID string) (*BreakglassRequest, error) {
 	path := "/breakglass/requests/" + url.PathEscape(compoundOrID) + "/approve"
-	return c.doV0(ctx, http.MethodPost, path, nil, nil)
+	var resp BreakglassRequest
+	if err := c.doV0(ctx, http.MethodPost, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
 }
 
-func (c *Client) RejectBreakglass(ctx context.Context, compoundOrID string) error {
+func (c *Client) RejectBreakglass(ctx context.Context, compoundOrID string) (*BreakglassRequest, error) {
 	path := "/breakglass/requests/" + url.PathEscape(compoundOrID) + "/reject"
-	return c.doV0(ctx, http.MethodPost, path, nil, nil)
+	var resp BreakglassRequest
+	if err := c.doV0(ctx, http.MethodPost, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
 }
 
-func (c *Client) ApproveExecution(ctx context.Context, compoundOrID string) error {
+func (c *Client) ApproveExecution(ctx context.Context, compoundOrID string) (*Execution, error) {
 	path := "/trusted-actions/runs/" + url.PathEscape(compoundOrID) + "/approve"
-	return c.doV0(ctx, http.MethodPost, path, nil, nil)
+	var resp Execution
+	if err := c.doV0(ctx, http.MethodPost, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
 }
 
-func (c *Client) RejectExecution(ctx context.Context, compoundOrID string) error {
+func (c *Client) RejectExecution(ctx context.Context, compoundOrID string) (*Execution, error) {
 	path := "/trusted-actions/runs/" + url.PathEscape(compoundOrID) + "/reject"
-	return c.doV0(ctx, http.MethodPost, path, nil, nil)
+	var resp Execution
+	if err := c.doV0(ctx, http.MethodPost, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
 }
 
 func (c *Client) DispatchExecution(ctx context.Context, executionID string, req *DispatchRequest) (*DispatchResponse, error) {

@@ -220,7 +220,7 @@ You do **not** need `zoa deployments`, `zoa targets`, or `zoa session *` here �
 | **`zoa breakglass catalog`**                    | Profile catalog (`ZOA_BREAKGLASS_PROFILES.md` offline).                                                                            |
 | **`zoa breakglass describe <profile>`**        | RBAC / IAM composition for one profile (`kube_read`, …).                                                                             |
 | **`zoa breakglass request <profile> --reason`** | Start approval workflow (does not elevate); reason via flag or `ZOA_REASON` (same as `zoa action run`).                                    |
-| **`zoa breakglass get <id> [--wait]`**         | Status; `--wait` until approved/rejected/expired (**no auto-activate**).                                                             |
+| **`zoa breakglass get <id> [--wait-approval]`** | Status; `--wait-approval` until peer decision (**no auto-activate**). Deprecated `--wait` alias.                                      |
 | **`zoa breakglass activate <id>`**             | Operator explicitly arms creds (only this task that created the request).                                                            |
 
 Use **`-o json`** and **`jq`** for scripting.
@@ -245,7 +245,7 @@ Read **`ZOA_BREAKGLASS_PROFILES.md`** before discussing break-glass with the ope
 2. **Peer (laptop):** **`zoa breakglass approve <deployment>/<request-id>`** on Access (or `zoa action approve …` for TA executions).
 3. **Operator (this boundary):** **`zoa breakglass activate <request-id>`** — credentials and prompt change only after this command (approve alone never activates).
 
-**`--wait`** on `request` or `get` only waits for an **approval decision** and prints **`next_step`**; it **does not** activate.
+**`--wait-approval`** on `request` or `get` only waits for a **peer approval decision** and prints **`next_step`**; it **does not** activate.
 
 ### After break-glass
 

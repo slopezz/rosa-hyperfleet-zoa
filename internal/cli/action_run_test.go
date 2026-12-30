@@ -143,6 +143,31 @@ func TestIsTerminalStatus_WhenRunning_ItShouldReturnFalse(t *testing.T) {
 	}
 }
 
+func TestRunAction_WhenPeerApprovalPending_ItShouldNotError(t *testing.T) {
+	mock := &mockClient{
+		dispatchFn: func(_ context.Context, action string, _ *client.DispatchRequest) (*client.DispatchResponse, error) {
+			if action != "reboot_rds_instance" {
+				t.Fatalf("unexpected action %q", action)
+			}
+			return &client.DispatchResponse{
+				ID:               "exec-peer-1",
+				Status:           "pending",
+				Approval:         "pending",
+				ApprovalRequired: true,
+				ApprovalHint:     "zoa action approve us-east-1-eph/exec-peer-1",
+				TargetCluster:    "eph-regional",
+				ExecutionMode:    "sync",
+			}, nil
+		},
+	}
+	global := newMockGlobalOpts(mock)
+	opts := &runOptions{reason: "ROSAENG-1234"}
+	err := runAction(context.Background(), global, opts, "reboot_rds_instance")
+	if err != nil {
+		t.Fatalf("peer create should succeed without output: %v", err)
+	}
+}
+
 func TestRunAction_WhenSyncSucceeds_ItShouldReturnNilError(t *testing.T) {
 	dur := int64(1200)
 	mock := &mockClient{

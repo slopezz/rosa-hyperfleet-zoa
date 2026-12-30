@@ -64,18 +64,18 @@ and SLO panels typically use the `_p99` series.
 
 ### Emit functions
 
-| Function                        | Dimensions                                                                    | When emitted                                               |
-| ------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `EmitHTTPRequest`               | Cluster, HandlerMode=`api`, Method, RouteTemplate, StatusClass                | Every API Lambda request                                   |
-| `EmitAccessHTTPRequest`         | Cluster (see below), HandlerMode=`access`, Method, RouteTemplate, StatusClass | Every Access Lambda request                                |
-| `EmitExecution`                 | Cluster, Action, Status, Mode, Scope, Type                                    | Terminal TA state                                          |
+| Function                        | Dimensions                                                                    | When emitted                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `EmitHTTPRequest`               | Cluster, HandlerMode=`api`, Method, RouteTemplate, StatusClass                | Every API Lambda request                                                                  |
+| `EmitAccessHTTPRequest`         | Cluster (see below), HandlerMode=`access`, Method, RouteTemplate, StatusClass | Every Access Lambda request                                                               |
+| `EmitExecution`                 | Cluster, Action, Status, Mode, Scope, Type                                    | Terminal TA state                                                                         |
 | `EmitGrant`                     | Cluster, Profile, Status, Approval, Scope, Type; **`Step` when set**          | Break-glass create (`request`), activate attempts (`activate`), worker expire (no `Step`) |
-| `EmitRejection`                 | Cluster, Reason                                                               | Cooldown, validation, etc.                                 |
-| `EmitReconciler` / `EmitGC`     | Cluster, HandlerMode                                                          | Worker reconciler / GC ticks                               |
-| `EmitReaper`                    | Cluster, HandlerMode                                                          | Worker session reaper tick (~5m)                           |
-| `EmitIdentityBridgeLookup`      | Cluster, Outcome (`hit`, `miss`, `error`, `skipped`)                          | API TA dispatch identity resolution                        |
-| `EmitGCCleaned`                 | Cluster, ResourceType                                                         | GC cleaned a K8s object                                    |
-| `EmitCircuitBreakerStateChange` | Cluster, State                                                                | Circuit breaker open/close                                 |
+| `EmitRejection`                 | Cluster, Reason                                                               | Cooldown, validation, etc.                                                                |
+| `EmitReconciler` / `EmitGC`     | Cluster, HandlerMode                                                          | Worker reconciler / GC ticks                                                              |
+| `EmitReaper`                    | Cluster, HandlerMode                                                          | Worker session reaper tick (~5m)                                                          |
+| `EmitIdentityBridgeLookup`      | Cluster, Outcome (`hit`, `miss`, `error`, `skipped`)                          | API TA dispatch identity resolution                                                       |
+| `EmitGCCleaned`                 | Cluster, ResourceType                                                         | GC cleaned a K8s object                                                                   |
+| `EmitCircuitBreakerStateChange` | Cluster, State                                                                | Circuit breaker open/close                                                                |
 
 **Access HTTP `Cluster` dimension**
 
@@ -156,12 +156,12 @@ Unwarmed combinations cost **$0**.
 
 **Min vs max (how to read the table):**
 
-|                         | **Min (typical happy path)**                                                                                               | **Max (billing ceiling)**                                 |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Meaning                 | Series you **usually** warm in a quiet month                                                                               | Series if **every** allowed dim value fires at least once |
-| HTTP example            | Most traffic is **2xx** on the routes you actually use → one `StatusClass` per active `RouteTemplate` (× Count + Duration) | **All** templates × **all 5** `StatusClass` × 2 names     |
-| TA example              | One terminal **`Status`** per action you run (often `succeeded` only) × 2 metric names                                     | **`N_actions` × 3 statuses** × 2 names                    |
-| BG `GrantCount`         | Few **profiles** and lifecycle states you really hit                                                                       | `Step × Status × Approval × Profile` full cross-product   |
+|                 | **Min (typical happy path)**                                                                                               | **Max (billing ceiling)**                                 |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Meaning         | Series you **usually** warm in a quiet month                                                                               | Series if **every** allowed dim value fires at least once |
+| HTTP example    | Most traffic is **2xx** on the routes you actually use → one `StatusClass` per active `RouteTemplate` (× Count + Duration) | **All** templates × **all 5** `StatusClass` × 2 names     |
+| TA example      | One terminal **`Status`** per action you run (often `succeeded` only) × 2 metric names                                     | **`N_actions` × 3 statuses** × 2 names                    |
+| BG `GrantCount` | Few **profiles** and lifecycle states you really hit                                                                       | `Step × Status × Approval × Profile` full cross-product   |
 
 **HTTP does not grow with TA or break-glass catalog size.** `NormalizeRoute` maps
 catalog segments to `{action}`, `{profile}`, `{id}` — not raw action/profile names
@@ -181,10 +181,10 @@ on HTTP dims.
 
 **Stack napkin per API/worker target VPC (≈11 TA actions):**
 
-|                                   | Series                                  | EMF @ $0.30 |
-| --------------------------------- | --------------------------------------- | ----------- |
-| **Min** (healthy month, light BG) | **~75–95**                              | **~$23–29** |
-| **Max** (every dim warmed once)   | **~290**                                | **~$87**    |
+|                                   | Series     | EMF @ $0.30 |
+| --------------------------------- | ---------- | ----------- |
+| **Min** (healthy month, light BG) | **~75–95** | **~$23–29** |
+| **Max** (every dim warmed once)   | **~290**   | **~$87**    |
 
 Add **~$5–12/month** EMF for **Access** HTTP on the RC deployment (min lower if
 few session targets; max **~100** series per active target id × 2 names × 5 classes).

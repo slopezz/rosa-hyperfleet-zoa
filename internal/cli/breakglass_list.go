@@ -111,13 +111,6 @@ func breakglassTargetCluster(cluster string) string {
 	return "unknown"
 }
 
-func breakglassApprovalDeployment() string {
-	if d := os.Getenv("ZOA_DEPLOYMENT"); d != "" {
-		return d
-	}
-	return "<deployment>"
-}
-
 func breakglassLifecycleStatus(req *client.BreakglassRequest) string {
 	if req == nil || req.Status == "" {
 		return "-"

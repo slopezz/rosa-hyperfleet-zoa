@@ -38,8 +38,8 @@ func init() {
 			TargetTypes: []string{actions.TargetTypeRC, actions.TargetTypeMC},
 			Examples: []string{
 				"zoa breakglass request kube_elevated --reason ROSAENG-1234",
-				"zoa breakglass request kube_elevated --reason ROSAENG-1234 --wait",
-				"zoa breakglass request kube_elevated --reason ROSAENG-1234 --wait --wait-timeout 10m --wait-poll-interval 1m",
+				"zoa breakglass request kube_elevated --reason ROSAENG-1234 --wait-approval",
+				"zoa breakglass request kube_elevated --reason ROSAENG-1234 --wait-approval --wait-timeout 10m --wait-poll-interval 1m",
 			},
 		},
 		RBAC: kubeElevatedRBAC,

@@ -21,7 +21,7 @@ func TestFormatDescribeHuman_WhenProfileSet_ItShouldIncludeRequestSection(t *tes
 	for _, sub := range []string{
 		"REQUEST (global flags on every zoa breakglass request):",
 		"--reason",
-		"--wait",
+		"--wait-approval",
 		"EXAMPLES:",
 	} {
 		if !strings.Contains(out, sub) {

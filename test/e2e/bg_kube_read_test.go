@@ -1,6 +1,6 @@
 //go:build e2e
 
-// BG: kube_read (kube scope) — describe, get --wait, activate + auth can-i allow/deny.
+// BG: kube_read (kube scope) — describe, get --wait-approval, activate + auth can-i allow/deny.
 
 package e2e
 
@@ -39,7 +39,7 @@ var _ = Describe("zoa break-glass kube_read", Serial, func() {
 					assertBreakglassProfileDescribeFromExec(out, "kube_read")
 				})
 
-				It("request then get --wait returns active metadata and human get matches", Label("smoke"), func() {
+				It("request then get --wait-approval returns approved metadata and human get matches", Label("smoke"), func() {
 					out := execBreakglassInBoundary(deployment, targetID, breakglassRequestThenGetWaitScript("kube_read", reasonValue), "10m")
 					Expect(extractBreakglassExecJSON(out, "wait")).NotTo(BeEmpty())
 				})

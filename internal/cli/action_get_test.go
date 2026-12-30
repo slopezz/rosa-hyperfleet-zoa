@@ -2,12 +2,30 @@ package cli
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/output"
 )
+
+func TestGetExecution_WhenWaitInApprovalPhase_ItShouldError(t *testing.T) {
+	mock := &mockClient{
+		getExecutionFn: func(_ context.Context, _ string, _ string) (*client.Execution, error) {
+			return &client.Execution{
+				ID:       "exec-peer",
+				Status:   "pending",
+				Approval: "pending",
+			}, nil
+		},
+	}
+	global := newMockGlobalOpts(mock)
+	err := getExecution(context.Background(), global, "exec-peer", getOpts{wait: true})
+	if err == nil || !strings.Contains(err.Error(), "--wait-approval") {
+		t.Fatalf("expected wait-approval hint, got %v", err)
+	}
+}
 
 func TestGetExecution_WhenTerminalStatus_ItShouldReturnNilError(t *testing.T) {
 	callCount := 0

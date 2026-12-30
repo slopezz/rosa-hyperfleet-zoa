@@ -80,11 +80,11 @@ Terraform-managed env vars (representative subset):
 
 ## Safety controls
 
-| Control               | Mechanism                                       |
-| --------------------- | ----------------------------------------------- |
-| Write cooldown        | DynamoDB query for recent same-action on target |
-| Max concurrent        | Count active executions per target              |
+| Control               | Mechanism                                                                                                 |
+| --------------------- | --------------------------------------------------------------------------------------------------------- |
+| Write cooldown        | DynamoDB query for recent same-action on target                                                           |
+| Max concurrent        | Count active executions per target                                                                        |
 | HCP namespace block   | `get_secret` rejects `cluster-*` namespaces. `get_hosted_kubeconfig` reads one admin kubeconfig on an MC. |
-| Owner reference check | `delete_pod` refuses standalone pods            |
-| Timeout ceiling       | Per-TA timeout bounded by env deadlines         |
-| Batch limit           | Scheduled phases cap at `MAX_BATCH_PER_TICK`    |
+| Owner reference check | `delete_pod` refuses standalone pods                                                                      |
+| Timeout ceiling       | Per-TA timeout bounded by env deadlines                                                                   |
+| Batch limit           | Scheduled phases cap at `MAX_BATCH_PER_TICK`                                                              |

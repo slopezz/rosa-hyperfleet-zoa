@@ -4,12 +4,12 @@
 
 ## Planes
 
-| Plane          | Role                                                           |
-| -------------- | -------------------------------------------------------------- |
-| **Boundary**   | Operator runs `zoa action run` with ECS task role → API Lambda |
-| **API Lambda** | Validates, records execution + audit, drives `pkg/executor`    |
+| Plane          | Role                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Boundary**   | Operator runs `zoa action run` with ECS task role → API Lambda                                                           |
+| **API Lambda** | Validates, records execution + audit, drives `pkg/executor`                                                              |
 | **Worker**     | Poll async Jobs (`status=dispatched`), timeout, peer/dispatch **window expire**, GC — never starts TA runs after approve |
-| **EKS / AWS**  | Scoped credentials per execution (`zoa-exec-<id>`)             |
+| **EKS / AWS**  | Scoped credentials per execution (`zoa-exec-<id>`)                                                                       |
 
 End-to-end operator path: [Operator workflow](../guides/operator-workflow.md). Shared runtime: [Lambda model](../platform/lambda-model.md).
 

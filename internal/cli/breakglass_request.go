@@ -18,7 +18,8 @@ import (
 func newBreakglassRequestCommand(global *GlobalOptions) *cobra.Command {
 	var (
 		reasonFlag   string
-		wait         bool
+		waitApproval bool
+		waitLegacy   bool
 		waitTimeout  time.Duration
 		pollInterval time.Duration
 	)
@@ -29,11 +30,11 @@ func newBreakglassRequestCommand(global *GlobalOptions) *cobra.Command {
 
 A reason is required (Jira issue or PagerDuty incident): use --reason or ZOA_REASON in the boundary task.
 
-With --wait: stderr ack, poll with progress until active/denied/expired, then stdout metadata (like zoa action get).
---wait does not activate credentials — run zoa breakglass activate <id> yourself after approval.`,
+With --wait-approval: stderr ack, poll until the peer decision (approval column), then stdout metadata (like zoa action get).
+--wait-approval does not activate credentials — run zoa breakglass activate <id> yourself after approval=approved.`,
 		Example: `  zoa breakglass request kube_read --reason ROSAENG-1234
 
-  zoa breakglass request kube_elevated --reason ROSAENG-1234 --wait
+  zoa breakglass request kube_elevated --reason ROSAENG-1234 --wait-approval
 
   zoa breakglass request aws_write --reason '#123456' -o json`,
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -53,11 +54,13 @@ With --wait: stderr ack, poll with progress until active/denied/expired, then st
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			warnDeprecatedWaitFlag(waitLegacy)
+			applyLegacyWaitApproval(waitLegacy, &waitApproval)
 			resp, err := createBreakglassRequest(cmd.Context(), global, args[0], reasonFlag)
 			if err != nil {
 				return err
 			}
-			if !wait {
+			if !waitApproval {
 				progress := breakglassProgressWriter()
 				printBreakglassRequestDispatched(progress, resp)
 				if global.OutputFormat == output.FormatJSON {
@@ -69,7 +72,7 @@ With --wait: stderr ack, poll with progress until active/denied/expired, then st
 			}
 			progress := breakglassProgressWriter()
 			printBreakglassRequestDispatched(progress, resp)
-			if isTerminalBreakglassStatus(resp.Status) {
+			if breakglassApprovalWaitDone(resp) {
 				return finishBreakglassWait(global, resp, false)
 			}
 			c, err := getClient(global)
@@ -88,7 +91,8 @@ With --wait: stderr ack, poll with progress until active/denied/expired, then st
 		},
 	}
 	cmd.Flags().StringVar(&reasonFlag, "reason", "", parambind.RequestFlagHelp("reason"))
-	cmd.Flags().BoolVar(&wait, "wait", false, parambind.RequestFlagHelp("wait"))
+	cmd.Flags().BoolVar(&waitApproval, "wait-approval", false, parambind.RequestFlagHelp("wait-approval"))
+	cmd.Flags().BoolVar(&waitLegacy, "wait", false, "Deprecated: use --wait-approval")
 	cmd.Flags().DurationVar(&waitTimeout, "wait-timeout", 5*time.Minute, parambind.RequestFlagHelp("wait-timeout"))
 	cmd.Flags().DurationVar(&pollInterval, "wait-poll-interval", 30*time.Second, parambind.RequestFlagHelp("wait-poll-interval"))
 	return cmd
@@ -152,10 +156,10 @@ func breakglassRequestNextStep(req *client.BreakglassRequest, deployment string,
 		return fmt.Sprintf("zoa breakglass activate %s", req.RequestID)
 	case "pending":
 		if timedOut {
-			return fmt.Sprintf("zoa breakglass get %s --wait", req.RequestID)
+			return fmt.Sprintf("zoa breakglass get %s --wait-approval", req.RequestID)
 		}
-		return fmt.Sprintf("Peer: zoa breakglass approve %s/%s", deployment, req.RequestID)
-	case "denied", "expired":
+		return fmt.Sprintf("Peer: zoa breakglass approve %s", compoundApprovalID(req.RequestID))
+	case "rejected", "denied", "expired":
 		return ""
 	default:
 		return fmt.Sprintf("zoa breakglass get %s", req.RequestID)
@@ -185,10 +189,9 @@ func printBreakglassRequestDetail(w io.Writer, req *client.BreakglassRequest, de
 		if timedOut {
 			fmt.Fprintln(w, "  still pending approval (poll timed out)")
 		}
-		fmt.Fprintf(w, "  peer approve: zoa breakglass approve %s/%s\n", deployment, req.RequestID)
-		fmt.Fprintf(w, "  track:        zoa breakglass get %s --wait\n", req.RequestID)
-	case "denied":
-		fmt.Fprintln(w, "  denied — do not activate")
+		writePeerPendingHints(w, peerPillarBreakglass, req.RequestID)
+	case "rejected", "denied":
+		fmt.Fprintln(w, "  rejected — do not activate")
 	case "expired":
 		fmt.Fprintln(w, "  expired — create a new request if still needed")
 	}
@@ -198,12 +201,10 @@ func printBreakglassRequestHints(w io.Writer, req *client.BreakglassRequest) {
 	if req == nil {
 		return
 	}
-	deployment := breakglassApprovalDeployment()
 	switch req.Status {
 	case "active":
 		fmt.Fprintf(w, "  run: zoa breakglass activate %s\n", req.RequestID)
 	case "pending":
-		fmt.Fprintf(w, "  peer approve: zoa breakglass approve %s/%s\n", deployment, req.RequestID)
-		fmt.Fprintf(w, "  track:        zoa breakglass get %s --wait\n", req.RequestID)
+		writePeerPendingHints(w, peerPillarBreakglass, req.RequestID)
 	}
 }

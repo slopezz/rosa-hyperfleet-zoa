@@ -48,10 +48,10 @@ Session lifecycle APIs live on **Access** only, not the API Lambda.
 
 Deployments are **thin pointers** in the Central account so the laptop can find Access before any regional call. **Target** parameters (VPC, subnets, ECS, **ZOA_API_URL**) live in the **RC** account only — including **MC** clusters (Terraform writes MC targets to RC SSM via `zoa-data-access`, not the MC account).
 
-| Path                                     | Account | Written by                      | Read by                    | Purpose                            |
-| ---------------------------------------- | ------- | ------------------------------- | -------------------------- | ---------------------------------- |
+| Path                                     | Account | Written by                      | Read by                    | Purpose                                            |
+| ---------------------------------------- | ------- | ------------------------------- | -------------------------- | -------------------------------------------------- |
 | `/zoa/deployments/<deployment_name>`     | Central | RC Terraform (central provider) | Laptop (`zoa deployments`) | Access Function URL + invoker role + `environment` |
-| `/zoa/targets/<deployment>/<cluster_id>` | **RC**  | `zoa-lambda` per target         | Access Lambda              | Boundary + API wiring for that VPC |
+| `/zoa/targets/<deployment>/<cluster_id>` | **RC**  | `zoa-lambda` per target         | Access Lambda              | Boundary + API wiring for that VPC                 |
 
 ```mermaid
 flowchart LR

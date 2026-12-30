@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+
 	"github.com/spf13/cobra"
 )
 
@@ -12,7 +14,9 @@ func newBreakglassCommand(global *GlobalOptions) *cobra.Command {
 
   zoa breakglass list / history — your requests vs fleet audit (see list/history --help)
 
-Laptop approvers use: zoa breakglass approve <deployment>/<request-id>`,
+Peer approve from laptop (compound id) or boundary (request uuid only):
+  zoa breakglass approve <deployment>/<request-id>
+  zoa breakglass approve <request-id>`,
 	}
 	cmd.AddCommand(
 		newBreakglassCatalogCommand(global),
@@ -30,32 +34,50 @@ Laptop approvers use: zoa breakglass approve <deployment>/<request-id>`,
 
 func newBreakglassApproveCommand(global *GlobalOptions) *cobra.Command {
 	return &cobra.Command{
-		Use:   "approve <deployment>/<request-id>",
-		Short: "Approve a pending break-glass request (laptop / Access)",
-		Args:  cobra.ExactArgs(1),
+		Use:   "approve <id>",
+		Short: "Approve a pending break-glass request (laptop or boundary)",
+		Long: `Approve a pending break-glass request.
+
+Laptop (Access): zoa breakglass approve <deployment>/<request-id>
+Boundary (API):  zoa breakglass approve <request-id>`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			global.Deployment = deploymentFromCompound(args[0])
 			c, err := getClient(global)
 			if err != nil {
 				return err
 			}
-			return c.ApproveBreakglass(cmd.Context(), args[0])
+			req, err := c.ApproveBreakglass(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			printBreakglassApproveResult(os.Stderr, req)
+			return nil
 		},
 	}
 }
 
 func newBreakglassRejectCommand(global *GlobalOptions) *cobra.Command {
 	return &cobra.Command{
-		Use:   "reject <deployment>/<request-id>",
-		Short: "Reject a pending break-glass request (laptop / Access)",
-		Args:  cobra.ExactArgs(1),
+		Use:   "reject <id>",
+		Short: "Reject a pending break-glass request (laptop or boundary)",
+		Long: `Reject a pending break-glass request.
+
+Laptop (Access): zoa breakglass reject <deployment>/<request-id>
+Boundary (API):  zoa breakglass reject <request-id>`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			global.Deployment = deploymentFromCompound(args[0])
 			c, err := getClient(global)
 			if err != nil {
 				return err
 			}
-			return c.RejectBreakglass(cmd.Context(), args[0])
+			req, err := c.RejectBreakglass(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			printBreakglassRejectResult(os.Stderr, req)
+			return nil
 		},
 	}
 }

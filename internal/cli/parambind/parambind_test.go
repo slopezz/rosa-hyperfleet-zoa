@@ -35,13 +35,13 @@ func TestRunFlagHelp_WhenKnownFlag_ItShouldMatchRunModifiers(t *testing.T) {
 }
 
 func TestRequestFlagHelp_WhenKnownFlag_ItShouldMatchRequestModifiers(t *testing.T) {
-	help := RequestFlagHelp("wait")
+	help := RequestFlagHelp("wait-approval")
 	if help == "" {
-		t.Fatal("expected wait help")
+		t.Fatal("expected wait-approval help")
 	}
 	for _, m := range RequestModifiers() {
-		if m.Flags == "--wait" && m.Description != help {
-			t.Fatalf("RequestModifiers and RequestFlagHelp diverged for wait: %q vs %q", m.Description, help)
+		if m.Flags == "--wait-approval" && m.Description != help {
+			t.Fatalf("RequestModifiers and RequestFlagHelp diverged for wait-approval: %q vs %q", m.Description, help)
 		}
 	}
 }

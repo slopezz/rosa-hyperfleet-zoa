@@ -10,7 +10,7 @@ See also [Lambda model](lambda-model.md), [approval workflow](approval-workflow.
 
 | Event payload            | Handler                                     | Primary type     |
 | ------------------------ | ------------------------------------------- | ---------------- |
-| `{"route":"reconciler"}` | `handleScheduledEvent` → `Reconciler.Run`     | EventBridge ~1 m |
+| `{"route":"reconciler"}` | `handleScheduledEvent` → `Reconciler.Run`   | EventBridge ~1 m |
 | `{"route":"gc"}`         | `handleScheduledEvent` → `Reconciler.RunGC` | EventBridge ~5 m |
 | `{"route":"reaper"}`     | `handleScheduledEvent` → `Reaper.Run`       | EventBridge ~5 m |
 
@@ -37,17 +37,17 @@ Unknown `route` values return an error from `handleScheduledEvent`.
 
 `Reconciler.Run` — TA hot path (poll, timeout, expire), TA GC, then break-glass hygiene.
 
-| Step | Method (`*Reconciler`)            | Pillar | `phase` (logs)                  | What it does                                                                                                                                                  |
-| ---- | ----------------------------------- | ------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `pollAsyncJobs`                     | TA     | `poll_async_jobs`               | GSI `target-status-index` → `status=dispatched`, `executionMode=async`: read Job `zoa-<executionId>`; transition to `succeeded`/`failed`.                   |
-| 2    | `timeoutDispatched`                 | TA     | `timeout_dispatched`            | `dispatched` past execution timeout (+ async overhead) → `timed_out`; delete async Job if present.                                                            |
-| 3    | `expireApprovalExecutions`          | TA     | `expire_approval`               | GSI → `status=pending`: if `approval=pending` and past **`request_expires_at`**, or `approval=approved` and past **`dispatch_expires_at`**, → `status=expired`. Does **not** dispatch. |
-| 4    | `garbageCollect`                    | TA     | `garbage_collect`               | Terminal executions past GC delay → `CleanupExecution`; `MarkCleaned` on row.                                                                                 |
-| 5    | `orphanGC`                          | TA     | `orphan_gc`                     | Jobs `app.kubernetes.io/managed-by=zoa` with no execution row and age > 30m → cleanup.                                                                      |
-| 6    | `cleanupStaleMustGatherPods`        | TA     | `cleanup_stale_must_gather_pods` | Terminal must-gather pods (label `zoa.openshift.io/component=must-gather`), age > 30m.                                                                       |
-| 7    | `expireApprovalBreakglass`          | BG     | `expire_approval`               | GSI → `status=pending`/`active`: past **`request_expires_at`** / **`grant_expires_at`** → `status=expired`, set `expired_at`.                                 |
-| 8    | `garbageCollectBreakglass`          | BG     | `garbage_collect`               | `expired`, `cleaned=false` → `CleanupBreakglass(requestId)`; `MarkCleaned`.                                                                                   |
-| 9    | `orphanGCBreakglass`                | BG     | `orphan_gc`                     | SAs `managed-by=zoa` + `request-id`: Dynamo missing or not pending/active → cleanup.                                                                          |
+| Step | Method (`*Reconciler`)       | Pillar | `phase` (logs)                   | What it does                                                                                                                                                                           |
+| ---- | ---------------------------- | ------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `pollAsyncJobs`              | TA     | `poll_async_jobs`                | GSI `target-status-index` → `status=dispatched`, `executionMode=async`: read Job `zoa-<executionId>`; transition to `succeeded`/`failed`.                                              |
+| 2    | `timeoutDispatched`          | TA     | `timeout_dispatched`             | `dispatched` past execution timeout (+ async overhead) → `timed_out`; delete async Job if present.                                                                                     |
+| 3    | `expireApprovalExecutions`   | TA     | `expire_approval`                | GSI → `status=pending`: if `approval=pending` and past **`request_expires_at`**, or `approval=approved` and past **`dispatch_expires_at`**, → `status=expired`. Does **not** dispatch. |
+| 4    | `garbageCollect`             | TA     | `garbage_collect`                | Terminal executions past GC delay → `CleanupExecution`; `MarkCleaned` on row.                                                                                                          |
+| 5    | `orphanGC`                   | TA     | `orphan_gc`                      | Jobs `app.kubernetes.io/managed-by=zoa` with no execution row and age > 30m → cleanup.                                                                                                 |
+| 6    | `cleanupStaleMustGatherPods` | TA     | `cleanup_stale_must_gather_pods` | Terminal must-gather pods (label `zoa.openshift.io/component=must-gather`), age > 30m.                                                                                                 |
+| 7    | `expireApprovalBreakglass`   | BG     | `expire_approval`                | GSI → `status=pending`/`active`: past **`request_expires_at`** / **`grant_expires_at`** → `status=expired`, set `expired_at`.                                                          |
+| 8    | `garbageCollectBreakglass`   | BG     | `garbage_collect`                | `expired`, `cleaned=false` → `CleanupBreakglass(requestId)`; `MarkCleaned`.                                                                                                            |
+| 9    | `orphanGCBreakglass`         | BG     | `orphan_gc`                      | SAs `managed-by=zoa` + `request-id`: Dynamo missing or not pending/active → cleanup.                                                                                                   |
 
 Phase errors increment `phaseErrors` and are logged as `worker phase failed` with `pillar` (`ta`, `breakglass`) and `phase`; later phases still run (unless panic or context cancelled). `MAX_BATCH_PER_TICK` limits several TA loops.
 
@@ -59,15 +59,15 @@ Phase errors increment `phaseErrors` and are logged as `worker phase failed` wit
 
 `Reconciler.RunGC` — catch-up when the 1m tick did not finish (batch limits, load). **No** poll or timeout.
 
-| Step | Method                            | Pillar |
-| ---- | --------------------------------- | ------ |
-| 1    | `expireApprovalExecutions`        | TA     |
-| 2    | `garbageCollect`                  | TA     |
-| 3    | `orphanGC`                        | TA     |
-| 4    | `cleanupStaleMustGatherPods`      | TA     |
-| 5    | `expireApprovalBreakglass`        | BG     |
-| 6    | `garbageCollectBreakglass`        | BG     |
-| 7    | `orphanGCBreakglass`              | BG     |
+| Step | Method                       | Pillar |
+| ---- | ---------------------------- | ------ |
+| 1    | `expireApprovalExecutions`   | TA     |
+| 2    | `garbageCollect`             | TA     |
+| 3    | `orphanGC`                   | TA     |
+| 4    | `cleanupStaleMustGatherPods` | TA     |
+| 5    | `expireApprovalBreakglass`   | BG     |
+| 6    | `garbageCollectBreakglass`   | BG     |
+| 7    | `orphanGCBreakglass`         | BG     |
 
 Same TA/BG functions as reconciler steps 3–9 (expire + cleanup).
 
@@ -94,34 +94,34 @@ Same phase-error pattern as the reconciler (see [session reaper](../boundary/ses
 
 ## DynamoDB and labels cheat sheet
 
-| Pillar        | Table / index                                                | Worker GSI usage (executions / break-glass)                                          |
-| ------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Pillar        | Table / index                                                | Worker GSI usage (executions / break-glass)                                           |
+| ------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | TA executions | `EXECUTION_TABLE`, GSI `target-status-index`                 | `dispatched` — poll/timeout; `pending` — expire peer/dispatch windows; terminal — GC. |
-| Break-glass   | `BREAKGLASS_TABLE`, GSI `target-status-index`                | `pending`/`active` — expire; `expired` — kube GC.                                    |
-| Sessions      | `SESSIONS_TABLE`, GSI `target-status-index`, `task-id-index` | Reaper only (ECS + sessions table).                                                  |
+| Break-glass   | `BREAKGLASS_TABLE`, GSI `target-status-index`                | `pending`/`active` — expire; `expired` — kube GC.                                     |
+| Sessions      | `SESSIONS_TABLE`, GSI `target-status-index`, `task-id-index` | Reaper only (ECS + sessions table).                                                   |
 
 K8s identity for TA GC: **Names** `zoa-exec-<executionId>`; async Job `zoa-<executionId>`. Labels `app.kubernetes.io/managed-by=zoa`, `zoa.openshift.io/execution-id`. Break-glass: `zoa-bg-<requestId>`.
 
 ## What runs where (operator mental model)
 
-| Operator action                              | Lambda                                      | Worker                                                                 |
-| -------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
-| `zoa action run` sync (`approval: none`)     | API (`ExecuteSync` in-request)              | `pollAsyncJobs` / GC / **expire** on reconciler+GC only                |
-| `zoa action run` async (`approval: none`)    | API (`DispatchAsync` → Job)                 | `pollAsyncJobs`, timeout, GC, **expire**                               |
-| TA peer: create → approve → **operator `run <uuid>`** | API create + approve (Access/API); **dispatch only when operator calls `run <uuid>`** on API | **`expireApprovalExecutions`** if windows end without human dispatch |
-| `zoa breakglass request` / `activate`        | API                                         | `expireApprovalBreakglass`, `garbageCollectBreakglass`, `orphanGCBreakglass` |
-| `zoa session start`                          | Access                                      | `reaper`                                                               |
+| Operator action                                       | Lambda                                                                                       | Worker                                                                       |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `zoa action run` sync (`approval: none`)              | API (`ExecuteSync` in-request)                                                               | `pollAsyncJobs` / GC / **expire** on reconciler+GC only                      |
+| `zoa action run` async (`approval: none`)             | API (`DispatchAsync` → Job)                                                                  | `pollAsyncJobs`, timeout, GC, **expire**                                     |
+| TA peer: create → approve → **operator `run <uuid>`** | API create + approve (Access/API); **dispatch only when operator calls `run <uuid>`** on API | **`expireApprovalExecutions`** if windows end without human dispatch         |
+| `zoa breakglass request` / `activate`                 | API                                                                                          | `expireApprovalBreakglass`, `garbageCollectBreakglass`, `orphanGCBreakglass` |
+| `zoa session start`                                   | Access                                                                                       | `reaper`                                                                     |
 
 ## Code map
 
-| File                                | Contents                                                               |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| `pkg/scheduler/reconciler.go`       | `Run`, `pollAsyncJobs`, `timeoutDispatched`                          |
-| `pkg/scheduler/expire_clock.go`     | Shared RFC3339 cutoff helpers for approval-window expiry               |
-| `pkg/scheduler/execution_expire.go` | `expireApprovalExecutions`, `expireApprovalExecutionIfNeeded`, `approvalWindowCutoffExecution` |
+| File                                 | Contents                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `pkg/scheduler/reconciler.go`        | `Run`, `pollAsyncJobs`, `timeoutDispatched`                                                      |
+| `pkg/scheduler/expire_clock.go`      | Shared RFC3339 cutoff helpers for approval-window expiry                                         |
+| `pkg/scheduler/execution_expire.go`  | `expireApprovalExecutions`, `expireApprovalExecutionIfNeeded`, `approvalWindowCutoffExecution`   |
 | `pkg/scheduler/breakglass_expire.go` | `expireApprovalBreakglass`, `expireApprovalBreakglassIfNeeded`, `approvalWindowCutoffBreakglass` |
-| `pkg/scheduler/gc.go`               | `RunGC`, TA `garbageCollect`, `orphanGC`, `cleanupStaleMustGatherPods` |
-| `pkg/scheduler/breakglass_gc.go`    | `garbageCollectBreakglass`, `orphanGCBreakglass`                       |
-| `pkg/scheduler/reaper.go`           | `Reaper.Run`, deadline / stale / idle                                  |
-| `pkg/handler/handler.go`            | `handleScheduledEvent` (worker routes only)                            |
-| `cmd/zoa-lambda/main.go`            | Wire stores, executor, `NewReaper` (worker)                            |
+| `pkg/scheduler/gc.go`                | `RunGC`, TA `garbageCollect`, `orphanGC`, `cleanupStaleMustGatherPods`                           |
+| `pkg/scheduler/breakglass_gc.go`     | `garbageCollectBreakglass`, `orphanGCBreakglass`                                                 |
+| `pkg/scheduler/reaper.go`            | `Reaper.Run`, deadline / stale / idle                                                            |
+| `pkg/handler/handler.go`             | `handleScheduledEvent` (worker routes only)                                                      |
+| `cmd/zoa-lambda/main.go`             | Wire stores, executor, `NewReaper` (worker)                                                      |

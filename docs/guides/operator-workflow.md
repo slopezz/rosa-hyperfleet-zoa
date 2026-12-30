@@ -243,12 +243,12 @@ Knowing a task id is **not** enough; you need a successful **join** as the sessi
 
 Boundary tasks share one **ECS task role** per target. Every **`zoa`** call on **`ZOA_API_URL`** — **`zoa action run`**, **`zoa breakglass request` / `activate`**, audit query, etc. — is signed with that role. SigV4 exposes the **ECS task id** as the STS session name, not your username. The API resolves the human **`operator`** (and ZOA **`session_id`**) via DynamoDB (**task id → session row → `operator`**). That same resolution stamps **TA executions**, **audit**, and **break-glass grant** rows. Shell env vars (`ZOA_OPERATOR`, etc.) are **UX only**; they are not audit truth.
 
-| Where you run `zoa` | Function URL | Credentials | How **operator** is determined                     |
-| ------------------- | ------------ | ----------- | -------------------------------------------------- |
-| Laptop (Access)     | Access       | Invoker     | Invoker ARN session name                           |
-| Laptop (Exec)       | ECS/SSM APIs | Vended exec | Same human; one task ARN                           |
-| Boundary container  | API          | Task role   | [Identity bridge](../platform/identity-bridge.md)  |
-| Laptop (peer)       | Access       | Invoker     | Invoker ARN — `zoa breakglass approve|reject` or `zoa action approve|reject` (no bridge) |
+| Where you run `zoa` | Function URL | Credentials | How **operator** is determined                    |
+| ------------------- | ------------ | ----------- | ------------------------------------------------- |
+| Laptop (Access)     | Access       | Invoker     | Invoker ARN session name                          |
+| Laptop (Exec)       | ECS/SSM APIs | Vended exec | Same human; one task ARN                          |
+| Boundary container  | API          | Task role   | [Identity bridge](../platform/identity-bridge.md) |
+| Laptop (peer)       | Access       | Invoker     | Invoker ARN — `zoa breakglass approve             | reject`or`zoa action approve | reject` (no bridge) |
 
 Full design: [Identity bridge](../platform/identity-bridge.md) (TA + break-glass + API audit). Control-plane split: [Boundary architecture](../boundary/architecture.md).
 
@@ -329,7 +329,7 @@ zoa action describe delete_pod
 zoa breakglass catalog --scope kube
 zoa breakglass describe kube_write
 zoa breakglass request kube_write --reason ROSAENG-1234
-zoa breakglass get <request-id> --wait
+zoa breakglass get <request-id> --wait-approval
 # Waits for approval=approved|rejected or request window expired (stderr ✓/✗). Does not activate.
 
 # 3) Laptop peer (while request still approval=pending)

@@ -178,11 +178,11 @@ func breakglassRequestActivate(profile, reason string) string {
 	return fmt.Sprintf(`
 req_id=""
 req_outcome=created
-if req_json=$(zoa breakglass request %s --reason %q --wait --wait-timeout 60s --wait-poll-interval 5s -o json 2>/tmp/bg-req.err); then
+if req_json=$(zoa breakglass request %s --reason %q --wait-approval --wait-timeout 60s --wait-poll-interval 5s -o json 2>/tmp/bg-req.err); then
   req_id=$(echo "$req_json" | jq -er '.id')
-  status=$(echo "$req_json" | jq -er '.status')
-  if [ "$status" != "active" ]; then
-    echo "expected status active got $status" >&2
+  approval=$(echo "$req_json" | jq -er '.approval')
+  if [ "$approval" != "approved" ]; then
+    echo "expected approval approved got $approval" >&2
     exit 1
   fi
 else
@@ -201,9 +201,9 @@ echo "%s%s=$(echo "$req_json" | jq -c '{request_id:.id,profile:.profile}')"
 `, profile, reason, breakglassExecRequestPrefix, profile, breakglassExecJSONPrefix, profile)
 }
 
-// breakglassRequestThenGetWaitScript matches docs/break-glass/README.md: plain request (no --wait),
-// then get <id> --wait for approval polling, then human get — no activate.
-// On grant_already_active / 409, reuse the existing grant id and still run get --wait (reruns).
+// breakglassRequestThenGetWaitScript matches docs/break-glass/README.md: plain request (no --wait-approval),
+// then get <id> --wait-approval for peer polling, then human get — no activate.
+// On grant_already_active / 409, reuse the existing grant id and still run get --wait-approval (reruns).
 func breakglassRequestThenGetWaitScript(profile, reason string) string {
 	body := fmt.Sprintf(`
 wait_out=$(mktemp)
@@ -220,14 +220,15 @@ else
   req_id=$(grep -Eo '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' "$req_err" | head -1)
   test -n "$req_id"
 fi
-if ! zoa breakglass get "$req_id" --wait >"$wait_out" 2>&1; then
+if ! zoa breakglass get "$req_id" --wait-approval >"$wait_out" 2>&1; then
   cat "$wait_out" >&2
   exit 1
 fi
-grep -Fq 'STATUS:    active' "$wait_out"
+grep -Fq 'APPROVAL:  approved' "$wait_out"
+grep -Fq 'STATUS:    pending' "$wait_out"
 grep -Fq 'PROFILE:   %s' "$wait_out"
 get_out=$(zoa breakglass get "$req_id")
-grep -Fq 'STATUS:    active' <<<"$get_out"
+grep -Fq 'APPROVAL:  approved' <<<"$get_out"
 grep -Fq 'PROFILE:   %s' <<<"$get_out"
 echo "%swait=$(jq -nc --arg id "$req_id" --arg profile %q '{request_id:$id,profile:$profile}')"
 `, profile, reason, profile, profile, breakglassExecJSONPrefix, profile)

@@ -154,7 +154,7 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 
 	type row struct {
 		created, operator, signerARN, sessionID, id, action, params, target string
-		scope, typ, status, rev, class                                      string
+		scope, typ, status, approval, rev, class                            string
 		reasonStr, total, outBytes                                          string
 		dispatchedAt, completedAt, logBytes                                 string
 	}
@@ -209,6 +209,7 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 			scope:        e.Scope,
 			typ:          output.Dash(e.Type),
 			status:       e.Status,
+			approval:     executionWorkflowApproval(e.Approval),
 			rev:          rev,
 			class:        output.Dash(e.ExecutionMode),
 			reasonStr:    output.Dash(e.Reason),
@@ -224,9 +225,9 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 
 	if wide {
 		tw := output.NewTable(os.Stdout)
-		fmt.Fprintln(tw, "CREATED_AT\tOPERATOR\tSIGNER_ARN\tSESSION_ID\tID\tACTION\tPARAMS\tTARGET\tSCOPE\tTYPE\tSTATUS\tREV\tMODE\tREASON\tDUR\tOUT\tDISPATCHED_AT\tCOMPLETED_AT\tLOGS")
+		fmt.Fprintln(tw, "CREATED_AT\tOPERATOR\tSIGNER_ARN\tSESSION_ID\tID\tACTION\tPARAMS\tTARGET\tSCOPE\tTYPE\tSTATUS\tAPPROVAL\tREV\tMODE\tREASON\tDUR\tOUT\tDISPATCHED_AT\tCOMPLETED_AT\tLOGS")
 		for _, r := range rows {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 				r.created,
 				r.operator,
 				r.signerARN,
@@ -238,6 +239,7 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 				r.scope,
 				r.typ,
 				r.status,
+				r.approval,
 				r.rev,
 				r.class,
 				r.reasonStr,
@@ -268,10 +270,10 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 	}
 
 	if showOperator {
-		fmtStr := fmt.Sprintf("%%-19s  %%-%ds  %%-36s  %%-%ds  %%-%ds  %%-%ds  %%-9s  %%-6s  %%-12s  %%-7s  %%-6s  %%-%ds  %%-6s  %%s\n",
+		fmtStr := fmt.Sprintf("%%-19s  %%-%ds  %%-36s  %%-%ds  %%-%ds  %%-%ds  %%-9s  %%-6s  %%-10s  %%-9s  %%-7s  %%-6s  %%-%ds  %%-6s  %%s\n",
 			maxOperator, maxAction, maxParams, maxTarget, maxReason)
 		fmt.Fprintf(os.Stdout, fmtStr,
-			"CREATED_AT", "OPERATOR", "ID", "ACTION", "PARAMS", "TARGET", "SCOPE", "TYPE", "STATUS", "REV", "MODE", "REASON", "DUR", "OUT")
+			"CREATED_AT", "OPERATOR", "ID", "ACTION", "PARAMS", "TARGET", "SCOPE", "TYPE", "STATUS", "APPROVAL", "REV", "MODE", "REASON", "DUR", "OUT")
 		for _, r := range rows {
 			fmt.Fprintf(os.Stdout, fmtStr,
 				r.created,
@@ -283,6 +285,7 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 				r.scope,
 				r.typ,
 				r.status,
+				r.approval,
 				r.rev,
 				r.class,
 				output.Truncate(r.reasonStr, maxReason),
@@ -293,10 +296,10 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 		return nil
 	}
 
-	fmtStr := fmt.Sprintf("%%-19s  %%-36s  %%-%ds  %%-%ds  %%-%ds  %%-9s  %%-6s  %%-12s  %%-7s  %%-6s  %%-%ds  %%-6s  %%s\n",
+	fmtStr := fmt.Sprintf("%%-19s  %%-36s  %%-%ds  %%-%ds  %%-%ds  %%-9s  %%-6s  %%-10s  %%-9s  %%-7s  %%-6s  %%-%ds  %%-6s  %%s\n",
 		maxAction, maxParams, maxTarget, maxReason)
 	fmt.Fprintf(os.Stdout, fmtStr,
-		"CREATED_AT", "ID", "ACTION", "PARAMS", "TARGET", "SCOPE", "TYPE", "STATUS", "REV", "MODE", "REASON", "DUR", "OUT")
+		"CREATED_AT", "ID", "ACTION", "PARAMS", "TARGET", "SCOPE", "TYPE", "STATUS", "APPROVAL", "REV", "MODE", "REASON", "DUR", "OUT")
 	for _, r := range rows {
 		fmt.Fprintf(os.Stdout, fmtStr,
 			r.created,
@@ -307,6 +310,7 @@ func listActionExecutions(ctx context.Context, global *GlobalOptions, opts *acti
 			r.scope,
 			r.typ,
 			r.status,
+			r.approval,
 			r.rev,
 			r.class,
 			output.Truncate(r.reasonStr, maxReason),

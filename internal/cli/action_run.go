@@ -13,6 +13,7 @@ import (
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/cli/reason"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/client"
 	"github.com/openshift-online/rosa-seaplane-zoa/internal/output"
+	"github.com/openshift-online/rosa-seaplane-zoa/pkg/approval"
 )
 
 type runOptions struct {
@@ -22,6 +23,7 @@ type runOptions struct {
 	dryRun        bool
 	noWait        bool
 	wait          bool
+	waitApproval  bool
 	waitTimeout   time.Duration
 	pollInterval  time.Duration
 	timeout       time.Duration
@@ -82,9 +84,10 @@ On failure, logs are printed to stderr. Use --no-wait to fire and forget.`,
 	cmd.Flags().BoolVar(&opts.force, "force", false, parambind.RunFlagHelp("force"))
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, parambind.RunFlagHelp("dry-run"))
 	cmd.Flags().BoolVar(&opts.noWait, "no-wait", false, parambind.RunFlagHelp("no-wait"))
+	cmd.Flags().BoolVar(&opts.waitApproval, "wait-approval", false, parambind.RunFlagHelp("wait-approval"))
 	cmd.Flags().BoolVar(&opts.wait, "wait", false, parambind.RunFlagHelp("wait"))
-	cmd.Flags().DurationVar(&opts.waitTimeout, "wait-timeout", 5*time.Minute, "Max poll duration when --wait is active")
-	cmd.Flags().DurationVar(&opts.pollInterval, "wait-poll-interval", 30*time.Second, "Poll frequency when --wait is active")
+	cmd.Flags().DurationVar(&opts.waitTimeout, "wait-timeout", 5*time.Minute, "Max poll duration when --wait-approval or --wait is active")
+	cmd.Flags().DurationVar(&opts.pollInterval, "wait-poll-interval", 30*time.Second, "Poll frequency when --wait-approval or --wait is active")
 	cmd.Flags().DurationVar(&opts.timeout, "timeout", 0, parambind.RunFlagHelp("timeout"))
 	cmd.Flags().StringVar(&opts.executionMode, "execution-mode", "", parambind.RunFlagHelp("execution-mode"))
 	cmd.Flags().StringArrayVar(&opts.params, "param", nil, parambind.RunFlagHelp("param"))
@@ -200,6 +203,16 @@ func finishRunAfterDispatch(ctx context.Context, global *GlobalOptions, opts *ru
 		return printRunResult(ctx, global, full)
 	}
 
+	if isAwaitingPeerApproval(resp) {
+		if opts.waitApproval {
+			return waitExecutionApprovalAfterCreate(ctx, global, c, resp.ID, approvalPollConfig{
+				interval: opts.pollInterval,
+				timeout:  opts.waitTimeout,
+			})
+		}
+		return printPeerApprovalPendingResult(global, resp)
+	}
+
 	if !isAsync {
 		return fmt.Errorf("unexpected non-terminal status %q from sync execution %s (server bug)", resp.Status, resp.ID)
 	}
@@ -215,12 +228,57 @@ func finishRunAfterDispatch(ctx context.Context, global *GlobalOptions, opts *ru
 	return printRunResult(ctx, global, result)
 }
 
+func isAwaitingPeerApproval(resp *client.DispatchResponse) bool {
+	if resp == nil {
+		return false
+	}
+	if resp.Status != "pending" {
+		return false
+	}
+	approvalState := resp.Approval
+	if approvalState == "" && resp.ApprovalRequired {
+		approvalState = approval.WorkflowPending
+	}
+	return approvalState == approval.WorkflowPending
+}
+
+func printPeerApprovalPendingResult(global *GlobalOptions, resp *client.DispatchResponse) error {
+	if global.OutputFormat == output.FormatJSON {
+		return output.JSON(os.Stdout, resp)
+	}
+	printPeerApprovalCreateResult(os.Stderr, resp)
+	return nil
+}
+
 func isTerminalStatus(status string) bool {
 	switch status {
-	case "succeeded", "failed", "timed_out", "rejected":
+	case "succeeded", "failed", "timed_out", "rejected", "expired":
 		return true
 	}
 	return false
+}
+
+func waitExecutionApprovalAfterCreate(ctx context.Context, global *GlobalOptions, c APIClient, executionID string, cfg approvalPollConfig) error {
+	exec, err := c.GetExecution(ctx, executionID, "")
+	if err != nil {
+		return err
+	}
+	timedOut := false
+	elapsed := time.Duration(0)
+	if !executionApprovalWaitDone(exec) {
+		res, pollErr := pollExecutionApprovalWait(ctx, c, executionID, cfg)
+		if pollErr != nil {
+			return pollErr
+		}
+		exec = res.exec
+		timedOut = res.timedOut
+		elapsed = res.elapsed
+		printExecutionApprovalWaitOutcome(exec, timedOut, elapsed)
+	}
+	if err := finishExecutionApprovalWaitDisplay(global, exec, timedOut); err != nil {
+		return err
+	}
+	return executionApprovalWaitError(exec, timedOut)
 }
 
 type pollConfig struct {

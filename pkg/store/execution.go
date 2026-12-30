@@ -424,14 +424,32 @@ func (s *DynamoDBExecutionStore) TransitionStatus(ctx context.Context, id string
 	return err
 }
 
+// ExecutionTargetStatusKey is the target-status-index sort key for an execution row.
+func ExecutionTargetStatusKey(status Status, suffix string) string {
+	return string(status) + "#" + suffix
+}
+
+func executionTargetStatusKeyForTransition(to Status, now string, updates map[string]interface{}) string {
+	if v, ok := stringAttrFromUpdates(updates, "targetStatusKey"); ok {
+		return v
+	}
+	if to == StatusPending {
+		if suffix, ok := stringAttrFromUpdates(updates, "dispatchExpiresAt"); ok {
+			return ExecutionTargetStatusKey(StatusPending, suffix)
+		}
+		if suffix, ok := stringAttrFromUpdates(updates, "requestExpiresAt"); ok {
+			return ExecutionTargetStatusKey(StatusPending, suffix)
+		}
+	}
+	return ExecutionTargetStatusKey(to, now)
+}
+
 func (s *DynamoDBExecutionStore) TransitionWithMetadata(ctx context.Context, id string, from, to Status, updates map[string]interface{}) error {
 	now := time.Now().Format(time.RFC3339Nano)
 	update := expression.Set(
 		expression.Name("status"), expression.Value(string(to)),
 	).Set(
 		expression.Name("updatedAt"), expression.Value(now),
-	).Set(
-		expression.Name("targetStatusKey"), expression.Value(string(to)+"#"+now),
 	)
 
 	switch to {
@@ -444,8 +462,13 @@ func (s *DynamoDBExecutionStore) TransitionWithMetadata(ctx context.Context, id 
 	}
 
 	for key, val := range updates {
+		if key == "targetStatusKey" {
+			continue
+		}
 		update = update.Set(expression.Name(key), expression.Value(val))
 	}
+	tsKey := executionTargetStatusKeyForTransition(to, now, updates)
+	update = update.Set(expression.Name("targetStatusKey"), expression.Value(tsKey))
 
 	condition := expression.Name("status").Equal(expression.Value(string(from)))
 

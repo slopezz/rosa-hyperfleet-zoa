@@ -19,7 +19,6 @@ func printDescribeHuman(action *client.Action, w io.Writer) {
 	fmt.Fprintf(w, "TYPE:        %s\n", view.Type)
 	fmt.Fprintf(w, "MODE:        %s\n", output.Dash(view.ExecutionMode))
 	fmt.Fprintf(w, "DESCRIPTION: %s\n", view.Description)
-	catalogauth.WriteTAAuthorizationHuman(w, view.Authorization)
 
 	if view.WriteCooldownSeconds > 0 {
 		fmt.Fprintf(w, "COOLDOWN:    %ds\n", view.WriteCooldownSeconds)
@@ -30,6 +29,7 @@ func printDescribeHuman(action *client.Action, w io.Writer) {
 	if view.DryRunAction != "" {
 		fmt.Fprintf(w, "DRY-RUN:     %s\n", view.DryRunAction)
 	}
+	catalogauth.WriteTAAuthorizationHuman(w, view.Authorization)
 
 	fmt.Fprintf(w, "\nRUN (global flags on every zoa action run):\n")
 	for _, m := range view.CLI.RunModifiers {

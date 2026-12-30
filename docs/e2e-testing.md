@@ -8,10 +8,10 @@ from a PR into that environment.
 
 ZOA has two independent test suites that compose via Makefile targets:
 
-| Suite          | Path                   | What it validates                                                                               | Requires                                                                                                                                                                   |
-| -------------- | ---------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Suite          | Path                   | What it validates                                                                               | Requires                                                                                                                                                                             |
+| -------------- | ---------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Functional** | `test/e2e/`            | ZOA CLI, Trusted Actions, session plane e2e (per RC/MC worker), executor, RBAC, cooldown, audit | `ZOA_RC_API_URL` and/or `ZOA_MC_API_URL`; **`ZOA_DEPLOYMENT_NAME`** (required); **`ZOA_CENTRAL_AWS_PROFILE`** (default `rrp-central`) for Access/session and in-boundary break-glass |
-| **Monitoring** | `test/e2e-monitoring/` | Observability pipeline — metrics in Thanos, recording rules, alerts                             | `RHOBS_API_URL` (required)                                                                                                                                                 |
+| **Monitoring** | `test/e2e-monitoring/` | Observability pipeline — metrics in Thanos, recording rules, alerts                             | `RHOBS_API_URL` (required)                                                                                                                                                           |
 
 Both suites use **Ginkgo labels** to choose which specs a Makefile target runs:
 
@@ -61,7 +61,7 @@ See [Access boundary sessions](#access-boundary-sessions-zoa-access-e2e).
   feeds CloudWatch break-glass HTTP/`GrantCount` before monitoring smoke asserts BG metrics).
 - **`Label("full")`** for other boundary specs: remaining `bg_*_test.go`, `bg_catalog_test.go`, and
   `bg_session_flow_test.go` (**`Ordered` + `Serial`**: parallel grants/creds, list/history, peer-target
-  deny, dedicated-task 409, audit). Scripts use the operator CLI path only (`request` → **`--wait`** (60s)
+  deny, dedicated-task 409, audit). Scripts use the operator CLI path only (`request` → **`--wait-approval`** (60s)
   → `activate` → `kubectl auth can-i` / `aws` probes) via `helpers_breakglass_test.go` and
   `helpers_boundary_session_test.go` (`boundaryShellScript`, `ensureBreakglassBoundarySession` fail-closed
   baseline).
@@ -423,10 +423,10 @@ This ensures:
 
 ### Credential Setup per Scenario
 
-| Scenario                                               | Who manages credentials                                                                                                                              |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make ephemeral-zoa-e2e ID=...` (from `rosa-seaplane`) | Automatic — `ephemeral-env.sh` maps your host profiles → `rrp-rc`/`rrp-mc` inside the container                                                      |
-| `make test-e2e` (from this repo directly)              | Manual — set `ZOA_RC_AWS_PROFILE=rrp-regional-dev` and `ZOA_MC_AWS_PROFILE=rrp-management-dev`                                                       |
+| Scenario                                               | Who manages credentials                                                                                                                                     |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make ephemeral-zoa-e2e ID=...` (from `rosa-seaplane`) | Automatic — `ephemeral-env.sh` maps your host profiles → `rrp-rc`/`rrp-mc` inside the container                                                             |
+| `make test-e2e` (from this repo directly)              | Manual — set `ZOA_RC_AWS_PROFILE=rrp-regional-dev` and `ZOA_MC_AWS_PROFILE=rrp-management-dev`                                                              |
 | CI (Prow — ephemeral, integration, stage)              | Automatic — mounted `aws_config` includes **`rrp-central`**, **`rrp-rc`**, and **`rrp-mc`**; Access/session e2e uses central; TA e2e uses RC/MC Lambda URLs |
 
 ### Access boundary sessions (ZOA Access e2e)
@@ -460,13 +460,13 @@ still “SRE inside the boundary task.” Session id format and CLI output for a
 
 #### Requirements
 
-| Requirement                            | Behavior                                                                                                                    |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| **`ZOA_CENTRAL_AWS_PROFILE`**          | Default **`rrp-central`** — Access/session commands, not RC/MC Lambda URLs.                                                 |
-| **`ZOA_DEPLOYMENT_NAME`**              | Required for session plane and in-boundary break-glass (`test/sessionplane`).                                               |
-| **`session-manager-plugin` on `PATH`** | Required for exec-script; consumer CI image installs the plugin under `/usr/local/sessionmanagerplugin/bin`.                |
+| Requirement                            | Behavior                                                                                                                               |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **`ZOA_CENTRAL_AWS_PROFILE`**          | Default **`rrp-central`** — Access/session commands, not RC/MC Lambda URLs.                                                            |
+| **`ZOA_DEPLOYMENT_NAME`**              | Required for session plane and in-boundary break-glass (`test/sessionplane`).                                                          |
+| **`session-manager-plugin` on `PATH`** | Required for exec-script; consumer CI image installs the plugin under `/usr/local/sessionmanagerplugin/bin`.                           |
 | **Prow `aws_config`**                  | Includes **`rrp-central`** for Access; standing-env secrets are maintained via GSM (`update-sm-creds.sh` in `rosa-seaplane-internal`). |
-| **Ordering**                           | Exec (full): per target, ordered start → join → list → get → terminate. Laptop session specs ordered within their Describe. |
+| **Ordering**                           | Exec (full): per target, ordered start → join → list → get → terminate. Laptop session specs ordered within their Describe.            |
 
 Exec script chain (**full functional only**): **`start --exec-script`** → **`join --exec-script`** → **`session list`**
 (two exec ids) → **`zoa action get`** → **`terminate`**. Tests use CLI **`--exec-script-timeout`** **`5m`** / **`2m`**

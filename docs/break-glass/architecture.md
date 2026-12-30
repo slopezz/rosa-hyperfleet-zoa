@@ -4,12 +4,12 @@
 
 ## Planes
 
-| Plane                 | Role                                                         |
-| --------------------- | ------------------------------------------------------------ |
-| **Boundary**          | `request`, `get --wait`, `activate` over task role           |
-| **API Lambda**        | Persist grant, issue tokens / STS, audit                     |
-| **Worker**            | Grant expiry, kube RBAC GC                                   |
-| **Laptop (peer)**     | `zoa breakglass approve|reject <deployment>/<request-id>` on **Access** |
+| Plane             | Role                                                        |
+| ----------------- | ----------------------------------------------------------- |
+| **Boundary**      | `request`, `get --wait-approval`, `activate` over task role |
+| **API Lambda**    | Persist grant, issue tokens / STS, audit                    |
+| **Worker**        | Grant expiry, kube RBAC GC                                  |
+| **Laptop (peer)** | `zoa breakglass approve                                     | reject <deployment>/<request-id>` on **Access** |
 
 The laptop never receives break-glass bearer credentials.
 

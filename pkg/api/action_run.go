@@ -29,24 +29,26 @@ type createRequest struct {
 }
 
 type createResponse struct {
-	ID               string          `json:"id"`
-	Action           string          `json:"action"`
-	RequestedAction  string          `json:"requested_action,omitempty"`
-	TargetCluster    string          `json:"target_cluster"`
-	Operator         string          `json:"operator"`
-	SessionID        string          `json:"session_id,omitempty"`
-	Status           string          `json:"status"`
-	ExecutionMode    string          `json:"execution_mode"`
-	Scope            string          `json:"scope"`
-	Type             string          `json:"type"`
-	DryRun           bool            `json:"dry_run"`
-	Force            bool            `json:"force"`
-	Approval         string          `json:"approval,omitempty"`
-	ApprovalRequired bool            `json:"approval_required,omitempty"`
-	ApprovalHint     string          `json:"approval_hint,omitempty"`
-	DurationMs       *int64          `json:"duration_ms,omitempty"`
-	Output           json.RawMessage `json:"output,omitempty"`
-	Logs             string          `json:"logs,omitempty"`
+	ID                string          `json:"id"`
+	Action            string          `json:"action"`
+	RequestedAction   string          `json:"requested_action,omitempty"`
+	TargetCluster     string          `json:"target_cluster"`
+	Operator          string          `json:"operator"`
+	SessionID         string          `json:"session_id,omitempty"`
+	Status            string          `json:"status"`
+	ExecutionMode     string          `json:"execution_mode"`
+	Scope             string          `json:"scope"`
+	Type              string          `json:"type"`
+	DryRun            bool            `json:"dry_run"`
+	Force             bool            `json:"force"`
+	Approval          string          `json:"approval,omitempty"`
+	ApprovalRequired  bool            `json:"approval_required,omitempty"`
+	ApprovalHint      string          `json:"approval_hint,omitempty"`
+	RequestExpiresAt  string          `json:"request_expires_at,omitempty"`
+	DispatchExpiresAt string          `json:"dispatch_expires_at,omitempty"`
+	DurationMs        *int64          `json:"duration_ms,omitempty"`
+	Output            json.RawMessage `json:"output,omitempty"`
+	Logs              string          `json:"logs,omitempty"`
 }
 
 func (h *Handler) handleActionRun(w http.ResponseWriter, r *http.Request, actionName string) {
@@ -287,6 +289,7 @@ func (h *Handler) handleActionRun(w http.ResponseWriter, r *http.Request, action
 			Approval:         approval.WorkflowPending,
 			ApprovalRequired: true,
 			ApprovalHint:     executionApprovalHint(h.cfg.DeploymentName, executionID),
+			RequestExpiresAt: exec.RequestExpiresAt,
 			ExecutionMode:    execMode,
 			Scope:            meta.Scope,
 			Type:             meta.Type,

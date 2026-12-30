@@ -55,9 +55,9 @@ func TestBreakglassWaitApprovalError_WhenRejected_ItShouldFail(t *testing.T) {
 }
 
 func TestBreakglassWaitApprovalError_WhenApproved_ItShouldSucceed(t *testing.T) {
-	req := &client.BreakglassRequest{RequestID: "x", Status: "active"}
-	if err := breakglassWaitApprovalError(req, false); err != nil {
-		t.Fatalf("active should not error: %v", err)
+	req := &client.BreakglassRequest{RequestID: "x", Status: "pending", Approval: "approved"}
+	if err := breakglassApprovalWaitError(req, false); err != nil {
+		t.Fatalf("approved should not error: %v", err)
 	}
 }
 

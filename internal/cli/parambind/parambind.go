@@ -63,7 +63,8 @@ var runFlagDocs = []runFlagDoc{
 	{name: "force", display: "--force", description: "Bypass write cooldown and concurrency limits (write TAs)"},
 	{name: "dry-run", display: "--dry-run", description: "Run the TA's dry_run_action instead of the write TA"},
 	{name: "no-wait", display: "--no-wait", description: "Print execution id and exit without TA output (sync: fire-and-forget; async: default unless --wait)"},
-	{name: "wait", display: "--wait", description: "Wait for completion and print TA output (async TAs only; sync always waits unless --no-wait)"},
+	{name: "wait-approval", display: "--wait-approval", description: "After peer-gated create: poll until approval is decided (approved/rejected) or request expires; does not dispatch"},
+	{name: "wait", display: "--wait", description: "Wait for execution completion and print TA output (async TAs only; sync always waits unless --no-wait)"},
 	{name: "timeout", display: "--timeout", description: "Server-side TA execution timeout (e.g. 60s, 3m; bounded by server max 295s)"},
 	{name: "execution-mode", display: "--execution-mode", description: "Override execution class: sync or async (default: TA's declared class)"},
 	{name: "param", display: "--param key=value", description: "Set any TA parameter by API name (repeatable); used when no dedicated flag exists"},
@@ -72,9 +73,17 @@ var runFlagDocs = []runFlagDoc{
 // requestFlagDocs is the single source of truth for zoa breakglass request flags (cobra help + describe).
 var requestFlagDocs = []runFlagDoc{
 	{name: "reason", display: "--reason", description: runFlagDocs[0].description, required: true},
-	{name: "wait", display: "--wait", description: "Wait for approval decision (poll until approved/denied/expired; does not activate credentials)"},
-	{name: "wait-timeout", display: "--wait-timeout", description: "Max poll duration when --wait is active (default 5m)"},
-	{name: "wait-poll-interval", display: "--wait-poll-interval", description: "Poll frequency when --wait is active (default 30s)"},
+	{name: "wait-approval", display: "--wait-approval", description: "Poll until peer approval is decided (approved/rejected) or request expires; does not activate credentials"},
+	{name: "wait-timeout", display: "--wait-timeout", description: "Max poll duration when --wait-approval is active (default 5m)"},
+	{name: "wait-poll-interval", display: "--wait-poll-interval", description: "Poll frequency when --wait-approval is active (default 30s)"},
+}
+
+// getFlagDocs documents zoa action get flags (cobra help + future describe).
+var getFlagDocs = []runFlagDoc{
+	{name: "wait-approval", display: "--wait-approval", description: "Poll until peer approval is decided (approved/rejected) or request expires; does not dispatch"},
+	{name: "wait", display: "--wait", description: "Poll until execution reaches terminal status and fetch output/logs when requested (not for approval phase — use --wait-approval)"},
+	{name: "wait-timeout", display: "--wait-timeout", description: "Max poll duration when --wait-approval or --wait is active (default 5m)"},
+	{name: "wait-poll-interval", display: "--wait-poll-interval", description: "Poll frequency when --wait-approval or --wait is active (default 30s)"},
 }
 
 // RunFlagHelp returns cobra flag help for a documented global run flag.
@@ -90,6 +99,16 @@ func RunFlagHelp(flagName string) string {
 // RequestFlagHelp returns cobra flag help for a documented zoa breakglass request flag.
 func RequestFlagHelp(flagName string) string {
 	for _, d := range requestFlagDocs {
+		if d.name == flagName {
+			return d.description
+		}
+	}
+	return ""
+}
+
+// GetFlagHelp returns cobra flag help for a documented zoa action get flag.
+func GetFlagHelp(flagName string) string {
+	for _, d := range getFlagDocs {
 		if d.name == flagName {
 			return d.description
 		}

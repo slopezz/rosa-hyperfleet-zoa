@@ -47,7 +47,7 @@ sequenceDiagram
     Note over B: stock kubectl / aws (not zoa action run)
 ```
 
-**Activate is not implicit:** `request --wait` and `get --wait` only poll **approval**; the operator must run `zoa breakglass activate` explicitly (`internal/cli/breakglass_flow.go`).
+**Activate is not implicit:** `request --wait-approval` and `get --wait-approval` only poll the **approval** column; the operator must run `zoa breakglass activate` explicitly after `approval=approved`.
 
 ## Activate flow (kube scope)
 

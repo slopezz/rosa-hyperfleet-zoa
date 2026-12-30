@@ -6,12 +6,12 @@ Platform Terraform and accounts: [ZOA architecture (rosa-seaplane)](https://gith
 
 ## Start here
 
-| You are…        | Read                                                                                                     |
-| --------------- | -------------------------------------------------------------------------------------------------------- |
-| **Operator**    | [Operator workflow](guides/operator-workflow.md) — laptop → boundary → TA / break-glass → terminate      |
-| **TA author**   | [Trusted Actions](trusted-actions/authoring.md) — writing, testing, conformance gates                    |
+| You are…        | Read                                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Operator**    | [Operator workflow](guides/operator-workflow.md) — laptop → boundary → TA / break-glass → terminate               |
+| **TA author**   | [Trusted Actions](trusted-actions/authoring.md) — writing, testing, conformance gates                             |
 | **Break-glass** | [Break-glass — operator guide](break-glass/README.md) — last resort: request → peer approve (laptop) → `activate` |
-| **Contributor** | [Shared runtime](platform/README.md) · [Development](development.md) · [E2E testing](e2e-testing.md)     |
+| **Contributor** | [Shared runtime](platform/README.md) · [Development](development.md) · [E2E testing](e2e-testing.md)              |
 
 ## Guides
 

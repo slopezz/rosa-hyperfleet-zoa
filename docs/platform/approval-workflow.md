@@ -4,11 +4,11 @@ Design and behavior for **peer approval** on TAs and break-glass. Target archite
 
 ## Operational status
 
-| Layer                           | Today                                                                                                                                                                                                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Operator experience**         | Break-glass profiles and TA **`reboot_rds_instance`** declare peer `authorization` inline; other TAs use `approval: "none"`. Peer workflow is end-to-end: pillar HTTP routes, CLI, Worker expire, Terraform `ZOA_ENVIRONMENT` / directory env on **Access + API**. |
+| Layer                           | Today                                                                                                                                                                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Operator experience**         | Break-glass profiles and TA **`reboot_rds_instance`** declare peer `authorization` inline; other TAs use `approval: "none"`. Peer workflow is end-to-end: pillar HTTP routes, CLI, Worker expire, Terraform `ZOA_ENVIRONMENT` / directory env on **Access + API**.        |
 | **Peer workflow (implemented)** | Create → peer **approve/reject** (no TA/BG execution). **Operator-only** mutating step: BG **`activate`**, TA **`zoa action run <uuid>`** on API. Worker **`expireApprovalExecutions`** only (windows end → `status=expired`); Worker **never** dispatches after approve. |
-| **Follow-ups**                  | Observability metrics/alerts, dedicated peer-path e2e, IC-backed directory provider. Catalog uses `checks`; directory today is S3 `directory.json` from **rosa-seaplane-internal**.          |
+| **Follow-ups**                  | Observability metrics/alerts, dedicated peer-path e2e, IC-backed directory provider. Catalog uses `checks`; directory today is S3 `directory.json` from **rosa-seaplane-internal**.                                                                                       |
 
 ## Decisions (implemented baseline)
 
@@ -26,11 +26,11 @@ Until Identity Center backs the directory, **who may approve** is gated by catal
 
 ### Defaults by platform environment (config inheritance)
 
-| Platform env (`config/<env>/defaults.yaml`) | Self-approve (humans) | `zoa_approval_enforce_reviewer_*` |
-| ------------------------------------------- | --------------------- | --------------------------------- |
-| `ephemeral` (eph-dev and eph-ci pools) | `allow_self_approval: true` | directory, root_chain, title **false**; country **false** |
-| `integration` | `true` | directory, root_chain, title **true**; country **false** |
-| `stage` | `false` (root defaults; stage does not override) | directory, root_chain, title **true**; country **false** |
+| Platform env (`config/<env>/defaults.yaml`) | Self-approve (humans)                            | `zoa_approval_enforce_reviewer_*`                         |
+| ------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------- |
+| `ephemeral` (eph-dev and eph-ci pools)      | `allow_self_approval: true`                      | directory, root_chain, title **false**; country **false** |
+| `integration`                               | `true`                                           | directory, root_chain, title **true**; country **false**  |
+| `stage`                                     | `false` (root defaults; stage does not override) | directory, root_chain, title **true**; country **false**  |
 
 SSOT: `rosa-hyperfleet/config/defaults.yaml` + env overrides; rendered into `deploy/.../pipeline-*-inputs/terraform.json` and exported as `TF_VAR_*` in `provision-infra-rc.sh` / `provision-infra-mc.sh`.
 
@@ -38,12 +38,12 @@ SSOT: `rosa-hyperfleet/config/defaults.yaml` + env overrides; rendered into `dep
 
 Effective check = **catalog bool** ∧ **tier `ENFORCE_REVIEWER_*`** (and for country, non-empty `ZOA_APPROVAL_REQUIRED_COUNTRY` when wired).
 
-| Catalog field | Lambda env (homonym) |
-| ------------- | -------------------- |
-| `directory` | `ZOA_APPROVAL_ENFORCE_REVIEWER_DIRECTORY` |
+| Catalog field                                   | Lambda env (homonym)                                                                                                                                                                                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `directory`                                     | `ZOA_APPROVAL_ENFORCE_REVIEWER_DIRECTORY`                                                                                                                                                                                                                                                        |
 | `title` + `title_level` (`default` \| `strict`) | Effective only when **`checks.title`** ∧ **`ZOA_APPROVAL_ENFORCE_REVIEWER_TITLE`**: then `title_level` selects `ZOA_APPROVAL_TITLE_MIN_LEVEL_DEFAULT` or `ZOA_APPROVAL_TITLE_MIN_LEVEL_STRICT` (`zoa_approval_title_min_level_default` / `zoa_approval_title_min_level_strict` in pipeline JSON) |
-| `root_chain` | `ZOA_APPROVAL_ENFORCE_REVIEWER_ROOT_CHAIN` |
-| `country` | `ZOA_APPROVAL_ENFORCE_REVIEWER_COUNTRY` + `ZOA_APPROVAL_REQUIRED_COUNTRY` |
+| `root_chain`                                    | `ZOA_APPROVAL_ENFORCE_REVIEWER_ROOT_CHAIN`                                                                                                                                                                                                                                                       |
+| `country`                                       | `ZOA_APPROVAL_ENFORCE_REVIEWER_COUNTRY` + `ZOA_APPROVAL_REQUIRED_COUNTRY`                                                                                                                                                                                                                        |
 
 **Title floor bands:** apply only when **`checks.title`** and **`ZOA_APPROVAL_ENFORCE_REVIEWER_TITLE`** are both true; then `title_level` picks `ZOA_APPROVAL_TITLE_MIN_LEVEL_DEFAULT` (`default`) or `ZOA_APPROVAL_TITLE_MIN_LEVEL_STRICT` (`strict`). That env string is one **band** or comma-separated list → `peer.required_title` in Rego (`pkg/approval/rego/policy.rego`). Allowed bands: `associate` (substring on reviewer title), `standard` (exact `Software Engineer` / `Site Reliability Engineer` / `Quality Engineer` only), `senior`, `principal`, `senior_principal`, `distinguished`, `senior_distinguished` (higher ranks count for lower floors; Go normalizes `senior-principal` / `senior-distinguished`). Deployed examples: ephemeral `associate`/`associate`, integration/stage `principal`/`principal`; if env unset, both default to `principal` in `pkg/config`.
 
@@ -64,12 +64,11 @@ Pillar-specific routes — handlers never probe tables by UUID alone.
 
 ## CLI
 
-| Where         | Talks to          | ID / routing                                                                                                           |
-| ------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Where         | Talks to          | ID / routing                                                                                                                                                                                                                                                             |
+| ------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Laptop**    | **Access** Lambda | **`zoa action history` / `zoa breakglass history`** (peers, fleet-wide e.g. `--approval pending`); **`zoa action list` / `zoa breakglass list`** (operator’s own rows, e.g. while waiting for approve outside boundary); **`approve`/`reject`** with `<deployment>/<id>` |
-| **Boundary**  | **API** Lambda    | `zoa breakglass approve/reject <request-id>`; `zoa action approve/reject <execution-id>`; **`zoa action run <execution-uuid>`** dispatches after approve |
-| **TA create** | API               | `zoa action run <action>` — peer path returns **201** with `approval_required`; no dispatch until approve + second run |
-
+| **Boundary**  | **API** Lambda    | `zoa breakglass approve/reject <request-id>`; `zoa action approve/reject <execution-id>`; **`zoa action run <execution-uuid>`** dispatches after approve                                                                                                                 |
+| **TA create** | API               | `zoa action run <action>` — peer path returns **201** with `approval_required`; no dispatch until approve + second run                                                                                                                                                   |
 
 **Rationale:** `deployment/` is an **Access routing key**, not part of the grant identity. Inside ECS boundary, `ZOA_API_URL` already scopes the target VPC; forcing `deployment/request-id` on approve would duplicate session metadata and invite mistakes.
 
@@ -117,17 +116,17 @@ Peers get **history/list** tables only. No **`action get`**, **output**, **logs*
 
 - All shipped profiles: peer object in `authorization.approval` plus **`request_hours`** / **`grant_hours`** per profile (e.g. elevated → shorter `grant_hours`).
 - Create: `POST /breakglass/{profile}/requests` → `status=pending`, `approval=pending` until peer approve; then activate.
-- **Three-step UX (always):** request (boundary) → approve (peer / auto when `none`) → **`zoa breakglass activate <id>`** (operator, boundary). CLI **`--wait`** on `request` / `get` polls with a **stderr progress line** (like `zoa action run --wait`) until lifecycle **`active`**, **`denied`**, or **`expired`**, then prints **`✓`/`✗` + elapsed** on stderr and **metadata on stdout** (or JSON envelope with `next_step`); it **never** calls activate.
+- **Three-step UX (always):** request (boundary) → approve (peer / auto when `none`) → **`zoa breakglass activate <id>`** (operator, boundary). CLI **`--wait-approval`** on `request` / `get` polls the **approval** column until **approved**, **rejected**, or request **expired**, prints **`✓`/`✗` + elapsed** on stderr and **metadata on stdout**; it **never** calls activate. (Flag **`--wait`** is deprecated — alias with warning.)
 - **Task binding:** only the **same boundary ECS task** that created the request may call `POST …/requests/{id}/activate`. Stored `creatorTaskId` is the full **32-character ECS task id** from the boundary task role session name.
 
 ### Operators
 
-| Surface        | Flow                                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| TA             | `zoa action run … --reason TICKET`                                                                                                    |
+| Surface        | Flow                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| TA             | `zoa action run … --reason TICKET`                                                                                                               |
 | Break-glass    | `zoa breakglass request <profile> --reason TICKET` → peer `zoa breakglass approve …` when needed → **`zoa breakglass activate <id>`** (explicit) |
-| Track approval | `zoa breakglass get <id> --wait` (decision only; then activate manually)                                                              |
-| Laptop approve | `zoa breakglass approve <deployment>/<request-id>` when catalog requires peer workflow.                                               |
+| Track approval | `zoa breakglass get <id> --wait-approval` or `zoa action get <id> --wait-approval` (peer decision only; then activate/dispatch manually)         |
+| Laptop approve | `zoa breakglass approve <deployment>/<request-id>` when catalog requires peer workflow.                                                          |
 
 ## Future (gist / multi-approver — not v1)
 
@@ -214,13 +213,13 @@ CLI: `zoa breakglass list` (mine, not audited) and `zoa breakglass history` (all
 
 **Execution rows** use the same **`status` vs `approval` split** as break-glass:
 
-| Field                     | TA meaning                                                                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `status`                  | **Run lifecycle** — `pending` (pre-dispatch peer windows), then `dispatched`, `succeeded`, `failed`, `timed_out`, `expired`, …             |
-| `approval`                | **Peer outcome** — `none`, `pending`, `approved`, `rejected` (never `expired`; query `approval=approved` even when `status=expired`).        |
-| `reviewed_at`, `reviewer` | Set on peer approve/reject.                                                                                                              |
-| `request_expires_at`      | Create — max time in `approval=pending` for peers to decide.                                                                               |
-| `dispatch_expires_at`     | After approve — max time to **`zoa action run <uuid>`** once.                                                                                |
+| Field                     | TA meaning                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`                  | **Run lifecycle** — `pending` (pre-dispatch peer windows), then `dispatched`, `succeeded`, `failed`, `timed_out`, `expired`, …        |
+| `approval`                | **Peer outcome** — `none`, `pending`, `approved`, `rejected` (never `expired`; query `approval=approved` even when `status=expired`). |
+| `reviewed_at`, `reviewer` | Set on peer approve/reject.                                                                                                           |
+| `request_expires_at`      | Create — max time in `approval=pending` for peers to decide.                                                                          |
+| `dispatch_expires_at`     | After approve — max time to **`zoa action run <uuid>`** once.                                                                         |
 
 **Worker** (`expireApprovalExecutions` — [worker routes](worker-routes.md)): when clocks are past, moves row to **`status=expired`** only. **Never** calls `dispatchExecution` or starts sync/async TA work; the **requesting operator** must run **`zoa action run <uuid>`** on the API.
 
@@ -237,10 +236,10 @@ Do not duplicate per-route tables here — the **canonical matrix** lives in [AP
 
 Both pillars share the same reconciler recipe (GSI by target + status → **approval window cutoff** → `status=expired`). Dynamo field names align: `request_expires_at`, peer `approval`, then either TA **`dispatch_expires_at`** or break-glass **`grant_expires_at`**.
 
-| Pillar       | Entrypoint                   | Cutoff helper                      | Per-row helper                         |
-| ------------ | ---------------------------- | ---------------------------------- | -------------------------------------- |
-| Trusted Action | `expireApprovalExecutions` | `approvalWindowCutoffExecution`  | `expireApprovalExecutionIfNeeded`    |
-| Break-glass  | `expireApprovalBreakglass`   | `approvalWindowCutoffBreakglass`   | `expireApprovalBreakglassIfNeeded`   |
+| Pillar         | Entrypoint                 | Cutoff helper                    | Per-row helper                     |
+| -------------- | -------------------------- | -------------------------------- | ---------------------------------- |
+| Trusted Action | `expireApprovalExecutions` | `approvalWindowCutoffExecution`  | `expireApprovalExecutionIfNeeded`  |
+| Break-glass    | `expireApprovalBreakglass` | `approvalWindowCutoffBreakglass` | `expireApprovalBreakglassIfNeeded` |
 
 Shared: `expire_clock.go` (`approvalWindowCutoffPassed`, `approvalWindowExpiredAt`), worker phase **`expire_approval`** for both pillars. Pillar-specific differences stay in the cutoff helpers (TA scans only `status=pending`; break-glass also `active`; metadata key `completed_at` vs `expired_at`).
 
@@ -248,16 +247,16 @@ Post-expiry hygiene mirrors TA naming in `gc.go`: **`garbageCollectBreakglass`**
 
 ## Code map
 
-| Location                         | Role                                               |
-| -------------------------------- | -------------------------------------------------- |
-| `pkg/actions`                    | TA `Authorization.Approval`                        |
-| `pkg/approval/`                  | Directory load, Rego, `Engine`, `ResolvePeerPolicy` |
-| `pkg/breakglass/approval.go`     | BG catalog peer helpers                            |
-| `pkg/api/action_run.go`          | TA create + dispatch (`run <uuid>`)                |
-| `pkg/scheduler/execution_expire.go` | TA peer/dispatch window expiry on Worker        |
-| `pkg/scheduler/breakglass_expire.go` | BG peer/grant window expiry on Worker          |
-| `pkg/scheduler/expire_clock.go`     | Shared RFC3339 cutoff helpers (TA + BG expire)  |
-| `pkg/api/execution_service.go`   | TA approve/reject service                          |
-| `pkg/api/breakglass_service.go`  | Peer approve / reject                              |
-| `pkg/api/breakglass_approval.go` | HTTP approve/reject (BG, then TA)                  |
-| `pkg/store/breakglass.go`        | BG status + expiry GSIs                            |
+| Location                             | Role                                                |
+| ------------------------------------ | --------------------------------------------------- |
+| `pkg/actions`                        | TA `Authorization.Approval`                         |
+| `pkg/approval/`                      | Directory load, Rego, `Engine`, `ResolvePeerPolicy` |
+| `pkg/breakglass/approval.go`         | BG catalog peer helpers                             |
+| `pkg/api/action_run.go`              | TA create + dispatch (`run <uuid>`)                 |
+| `pkg/scheduler/execution_expire.go`  | TA peer/dispatch window expiry on Worker            |
+| `pkg/scheduler/breakglass_expire.go` | BG peer/grant window expiry on Worker               |
+| `pkg/scheduler/expire_clock.go`      | Shared RFC3339 cutoff helpers (TA + BG expire)      |
+| `pkg/api/execution_service.go`       | TA approve/reject service                           |
+| `pkg/api/breakglass_service.go`      | Peer approve / reject                               |
+| `pkg/api/breakglass_approval.go`     | HTTP approve/reject (BG, then TA)                   |
+| `pkg/store/breakglass.go`            | BG status + expiry GSIs                             |

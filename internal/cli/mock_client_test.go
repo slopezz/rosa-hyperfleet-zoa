@@ -31,6 +31,7 @@ type mockClient struct {
 	createBreakglassFn     func(ctx context.Context, scope, reason string) (*client.BreakglassRequest, error)
 	listBreakglassFn       func(ctx context.Context, params *client.BreakglassListParams) (*client.BreakglassRequestList, error)
 	getBreakglassProfileFn func(ctx context.Context, name string) (*client.ProfileMetadata, error)
+	approveBreakglassFn    func(ctx context.Context, compoundOrID string) (*client.BreakglassRequest, error)
 }
 
 func (m *mockClient) BaseURL() string {
@@ -189,20 +190,23 @@ func (m *mockClient) ActivateBreakglass(context.Context, string) (*client.Breakg
 	return nil, fmt.Errorf("ActivateBreakglass not mocked")
 }
 
-func (m *mockClient) ApproveBreakglass(context.Context, string) error {
-	return fmt.Errorf("ApproveBreakglass not mocked")
+func (m *mockClient) ApproveBreakglass(ctx context.Context, compoundOrID string) (*client.BreakglassRequest, error) {
+	if m.approveBreakglassFn != nil {
+		return m.approveBreakglassFn(ctx, compoundOrID)
+	}
+	return nil, fmt.Errorf("ApproveBreakglass not mocked")
 }
 
-func (m *mockClient) RejectBreakglass(context.Context, string) error {
-	return fmt.Errorf("RejectBreakglass not mocked")
+func (m *mockClient) RejectBreakglass(context.Context, string) (*client.BreakglassRequest, error) {
+	return nil, fmt.Errorf("RejectBreakglass not mocked")
 }
 
-func (m *mockClient) ApproveExecution(context.Context, string) error {
-	return fmt.Errorf("ApproveExecution not mocked")
+func (m *mockClient) ApproveExecution(context.Context, string) (*client.Execution, error) {
+	return nil, fmt.Errorf("ApproveExecution not mocked")
 }
 
-func (m *mockClient) RejectExecution(context.Context, string) error {
-	return fmt.Errorf("RejectExecution not mocked")
+func (m *mockClient) RejectExecution(context.Context, string) (*client.Execution, error) {
+	return nil, fmt.Errorf("RejectExecution not mocked")
 }
 
 func (m *mockClient) DispatchExecution(context.Context, string, *client.DispatchRequest) (*client.DispatchResponse, error) {

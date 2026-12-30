@@ -32,6 +32,7 @@ func TestTargets_WhenDeploymentMissing_ItShouldReturnHelpfulError(t *testing.T) 
 func TestPrintTargetsTable_WhenDefault_ItShouldOmitInfrastructureColumns(t *testing.T) {
 	items := []client.Target{{
 		TargetID:          "eph-mc01",
+		DeploymentName:    "us-east-1-eph-abc",
 		Environment:       "eph-ci",
 		Region:            "us-east-1",
 		TargetType:        "mc",
@@ -54,7 +55,16 @@ func TestPrintTargetsTable_WhenDefault_ItShouldOmitInfrastructureColumns(t *test
 	if strings.Contains(out, "VPC") || strings.Contains(out, "vpc-abc") || strings.Contains(out, "lambda-url") {
 		t.Fatalf("default table should not show VPC/URLs, got:\n%s", out)
 	}
-	for _, want := range []string{"ENVIRONMENT", "eph-ci", "eph-mc01", "mc", "ready", "us-east-1"} {
+	headerLine := strings.Split(out, "\n")[0]
+	for _, col := range []string{"ENVIRONMENT", "DEPLOYMENT", "TARGET", "REGION", "TYPE", "STATUS"} {
+		if !strings.Contains(headerLine, col) {
+			t.Fatalf("expected header to contain %q, got: %s", col, headerLine)
+		}
+	}
+	if strings.Index(headerLine, "DEPLOYMENT") > strings.Index(headerLine, "TARGET") {
+		t.Fatalf("DEPLOYMENT should appear before TARGET in header: %s", headerLine)
+	}
+	for _, want := range []string{"eph-ci", "us-east-1-eph-abc", "eph-mc01", "mc", "ready", "us-east-1"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected output to contain %q, got:\n%s", want, out)
 		}
