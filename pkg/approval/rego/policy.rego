@@ -71,7 +71,7 @@ deny contains msg if {
 	not title_satisfies_peer(entry.title, input.self_review)
 	msg := {
 		"code": "title_below_minimum",
-		"reason": sprintf("reviewer title does not meet minimum %q", [input.peer.required_title]),
+		"reason": sprintf("reviewer title does not meet minimum level %q", [input.peer.required_title]),
 	}
 }
 
