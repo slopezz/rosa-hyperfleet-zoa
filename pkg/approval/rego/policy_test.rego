@@ -310,7 +310,7 @@ test_root_chain_success if {
 		"settings": object.union(base_settings, {
 			"enforce_reviewer_root_chain": true,
 			"reviewer_reaches_root": true,
-			"root_approver_uids": ["ceo"],
+			"root_approver_uids": ["org-root-approver"],
 		}),
 		"directory": {
 			"bob": {"uid": "bob", "title": "Principal Software Engineer", "manager": "uid=mgr,ou=people", "c": "es"},
@@ -327,12 +327,28 @@ test_root_chain_fails_when_breaks if {
 		"settings": object.union(base_settings, {
 			"enforce_reviewer_root_chain": true,
 			"reviewer_reaches_root": false,
-			"root_approver_uids": ["ceo"],
+			"root_approver_uids": ["org-root-approver"],
 		}),
 		"directory": {
 			"bob": {"uid": "bob", "title": "Principal Software Engineer", "manager": "uid=orphan,ou=people", "c": "es"},
 		},
 	}
+	some d in deny with input as {
+		"operator": "op_swe",
+		"reviewer": "bob",
+		"self_review": false,
+		"peer": peer_principal,
+		"settings": object.union(base_settings, {
+			"enforce_reviewer_root_chain": true,
+			"reviewer_reaches_root": false,
+			"root_approver_uids": ["org-root-approver"],
+		}),
+		"directory": {
+			"bob": {"uid": "bob", "title": "Principal Software Engineer", "manager": "uid=orphan,ou=people", "c": "es"},
+		},
+	}
+	d.code == "root_chain_unreachable"
+	d.reason == "reviewer management chain does not reach a configured root approver (\"org-root-approver\")"
 }
 
 # Principal IC title still ranks principal even with "Software Engineer" in name

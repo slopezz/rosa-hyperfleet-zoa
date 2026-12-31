@@ -49,7 +49,7 @@ deny contains msg if {
 	not input.directory[input.reviewer]
 	msg := {
 		"code": "reviewer_not_in_directory",
-		"reason": sprintf("reviewer %q is not in the approval directory snapshot", [input.reviewer]),
+		"reason": sprintf("reviewer %q is not in the approval directory", [input.reviewer]),
 	}
 }
 
@@ -81,8 +81,21 @@ deny contains msg if {
 	not input.settings.reviewer_reaches_root
 	msg := {
 		"code": "root_chain_unreachable",
-		"reason": "reviewer management chain does not reach a configured root approver",
+		"reason": root_chain_unreachable_reason,
 	}
+}
+
+# Stable order for operator-facing deny text (Go may pass unsorted slice).
+sorted_root_approver_uids := sort(input.settings.root_approver_uids)
+
+root_chain_unreachable_reason := reason_text if {
+	count(sorted_root_approver_uids) > 0
+	quoted := concat(", ", [sprintf("%q", [uid]) | some uid in sorted_root_approver_uids])
+	reason_text := sprintf("reviewer management chain does not reach a configured root approver (%s)", [quoted])
+}
+
+root_chain_unreachable_reason := "reviewer management chain does not reach a configured root approver" if {
+	count(sorted_root_approver_uids) == 0
 }
 
 # ---------------------------------------------------------------------------

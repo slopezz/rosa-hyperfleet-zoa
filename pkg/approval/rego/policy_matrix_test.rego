@@ -120,12 +120,14 @@ test_deny_root_chain_code if {
 		"settings": object.union(base_settings, {
 			"enforce_reviewer_root_chain": true,
 			"reviewer_reaches_root": false,
+			"root_approver_uids": ["root-approver-alpha", "root-approver-beta"],
 		}),
 		"directory": {
 			"bob": {"uid": "bob", "title": "Principal Software Engineer", "manager": "", "c": "es"},
 		},
 	}
 	d.code == "root_chain_unreachable"
+	d.reason == "reviewer management chain does not reach a configured root approver (\"root-approver-alpha\", \"root-approver-beta\")"
 }
 
 # --- Country (self and peer) ---
