@@ -105,7 +105,7 @@ func NewAccessHandler(deps AccessDeps) *AccessHandler {
 		ecsClient:       deps.ECSClient,
 		ecsFactory:      deps.ECSFactory,
 		execVendor:      deps.ExecVendor,
-		approvalEngine:  newApprovalEngine(deps.Cfg, deps.ApprovalS3),
+		approvalEngine:  newApprovalEngine(deps.Cfg, deps.ApprovalS3, deps.Logger),
 		logger:          deps.Logger,
 		mux:             http.NewServeMux(),
 	}

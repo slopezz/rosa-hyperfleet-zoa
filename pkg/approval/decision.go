@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/openshift-online/rosa-seaplane-zoa/pkg/store"
@@ -27,6 +28,7 @@ func IsSelfApproval(err error) bool {
 type Engine struct {
 	Settings Settings
 	S3       S3Getter
+	Logger   *slog.Logger
 	// Directory, when set, bypasses S3 (unit tests).
 	Directory Directory
 }
@@ -154,9 +156,31 @@ func (e *Engine) authorizePeer(ctx context.Context, operator, reviewer string, p
 	if reviewer == "" {
 		return ErrMissingReviewer
 	}
-	dir, err := e.loadDirectory(ctx)
+	dir, source, err := e.loadDirectoryForPeer(ctx)
 	if err != nil {
+		if e.Logger != nil {
+			e.Logger.Error("approval directory load failed",
+				"operator", operator,
+				"reviewer", reviewer,
+				"directory_source", source,
+				"directory_bucket", e.Settings.DirectoryBucket,
+				"directory_key", e.Settings.DirectoryKey,
+				"error", err,
+			)
+		}
 		return err
 	}
-	return AllowPeerApprove(operator, reviewer, peer, e.Settings, dir)
+	logDirectoryLoaded(e.Logger, source, e.Settings.DirectoryBucket, e.Settings.DirectoryKey, len(dir))
+	return allowPeerApprove(e.Logger, operator, reviewer, peer, e.Settings, dir)
+}
+
+func (e *Engine) loadDirectoryForPeer(ctx context.Context) (Directory, string, error) {
+	if e.Directory != nil {
+		return e.Directory, "injected", nil
+	}
+	dir, err := e.loadDirectory(ctx)
+	if err != nil {
+		return nil, "s3", err
+	}
+	return dir, "s3", nil
 }

@@ -45,7 +45,7 @@ func New(cfg *config.Config, execStore store.ExecutionStore, sessionStore store.
 		auditStore:      auditStore,
 		executor:        exec,
 		s3Client:        s3Client,
-		approvalEngine:  newApprovalEngine(cfg, s3Client),
+		approvalEngine:  newApprovalEngine(cfg, s3Client, logger),
 		logger:          logger,
 		mux:             http.NewServeMux(),
 	}
