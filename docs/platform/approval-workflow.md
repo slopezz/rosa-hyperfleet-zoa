@@ -47,7 +47,7 @@ Effective check = **catalog bool** ∧ **tier `ENFORCE_REVIEWER_*`** (and for co
 
 **Title floor bands:** apply only when **`checks.title`** and **`ZOA_APPROVAL_ENFORCE_REVIEWER_TITLE`** are both true; then `title_level` picks `ZOA_APPROVAL_TITLE_MIN_LEVEL_DEFAULT` (`default`) or `ZOA_APPROVAL_TITLE_MIN_LEVEL_STRICT` (`strict`). That env string is one **band** or comma-separated list → `peer.required_title` in Rego (`pkg/approval/rego/policy.rego`). Allowed bands: `associate` (substring on reviewer title), `standard` (exact `Software Engineer` / `Site Reliability Engineer` / `Quality Engineer` only), `senior`, `principal`, `senior_principal`, `distinguished`, `senior_distinguished` (higher ranks count for lower floors; Go normalizes `senior-principal` / `senior-distinguished`). Deployed examples: ephemeral `associate`/`associate`, integration/stage `principal`/`principal`; if env unset, both default to `principal` in `pkg/config`.
 
-Also: `ZOA_APPROVAL_ALLOW_SELF_APPROVAL` (humans only, self on row). `ZOA_APPROVAL_E2E_OPERATOR_UIDS` — listed CI uids: **only** when `reviewer == operator` on approve/reject, allows self even on stage (`allow_self_approval=false`), without directory membership and without directory/title/root_chain/country even when `ENFORCE_REVIEWER_*` is on; **does not** bypass when that uid approves another operator's row. `ZOA_APPROVAL_DIRECTORY_*`, `ZOA_APPROVAL_ROOT_APPROVER_UIDS` (central SSM).
+Also: `ZOA_APPROVAL_ALLOW_SELF_APPROVAL` (humans only) — Go allows **`reviewer == operator`** to reach Rego; it does **not** disable `ENFORCE_REVIEWER_*`. On self, Rego still evaluates directory/title/root_chain/country when each catalog check ∧ env gate is active (same as peer, with self title rules in `title_satisfies_peer(..., true)`). `ZOA_APPROVAL_E2E_OPERATOR_UIDS` — listed CI uids: **only** when `reviewer == operator`, Go **fast-path allow** before Rego (skips all enforce checks even when flags are on); **does not** bypass when that uid approves another operator's row. `ZOA_APPROVAL_DIRECTORY_*`, `ZOA_APPROVAL_ROOT_APPROVER_UIDS` (central SSM).
 
 Implementation: `pkg/approval` (`ResolvePeerPolicy`, `buildPolicyInput`, embedded `rego/policy.rego`).
 
@@ -80,7 +80,7 @@ Use this after deploying a ZOA build that includes Access **list/history** route
 
 ### A — Workflow only (no `directory.json` enforcement)
 
-Ephemeral defaults: `zoa_approval_enforce_reviewer_*: false`, `allow_self_approval: true`. Rego directory/title/root checks are skipped even when catalog `checks.*` is true.
+Ephemeral **stock** defaults: `zoa_approval_enforce_reviewer_*: false`, `allow_self_approval: true` — tier gates off so Rego skips checks regardless of catalog. When **`zoa_approval_enforce_reviewer_*: true`** (dev testing), catalog `checks.*` ∧ env gates apply for **self and peer**; only **`ZOA_APPROVAL_E2E_OPERATOR_UIDS`** self bypasses checks in Go.
 
 1. **Boundary (RC):** `zoa action run reboot_rds_instance --name <id> --reason TICKET --dry-run` → **201**, `approval_required`, execution uuid.
 2. **Laptop:** `zoa action history <deployment> --approval pending` → row visible (fleet view).

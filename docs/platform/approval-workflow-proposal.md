@@ -817,11 +817,11 @@ flowchart TD
 
 Higher bands satisfy lower minima (e.g. `principal` accepts Principal or Senior Principal titles). Defaults in `pkg/config` if unset: both floors `principal`.
 
-| Review kind                             | Rule                                                                                                                                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Peer** (`reviewer ≠ operator`)        | Deny `title_below_minimum` when `peer.enforce_title` and reviewer is not a **people manager** and title does not satisfy bands.            |
-| **Self** (human, `ALLOW_SELF_APPROVAL`) | Title deny rules use `not input.self_review` — **no title floor on self** in Rego; root chain **may** still apply when tier enforces root. |
-| **E2E self**                            | Go **allow** before Rego — no directory/title/root/country checks.                                                                         |
+| Review kind                             | Rule                                                                                                                                                                                                                          |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Peer** (`reviewer ≠ operator`)        | Directory, title (IC bands; **people manager** may bypass title floor), root chain, country — each active only when catalog `checks.*` ∧ matching `ZOA_APPROVAL_ENFORCE_REVIEWER_*` (and country value when wired).             |
+| **Self** (human, `ALLOW_SELF_APPROVAL`) | Go permits `reviewer == operator`; Rego runs the **same** enforce gates as peer (directory, title with `is_self` title rules, root chain, country). **`ALLOW_SELF_APPROVAL`** is not a bypass of `ENFORCE_REVIEWER_*`.          |
+| **E2E self**                            | Go **allow** before Rego when `reviewer ∈ ZOA_APPROVAL_E2E_OPERATOR_UIDS` and `reviewer == operator` — skips directory/title/root/country even when enforce flags are on. Does not bypass when that uid approves another row. |
 
 **`is_people_manager(title)`** (Rego): management titles (e.g. **Director**, **Manager** patterns) — IC “Principal Software Engineer” is not a manager.
 

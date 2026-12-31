@@ -36,6 +36,26 @@ func TestAllowPeerApprove_WhenPrincipalRequired_ItShouldAllowPrincipalReviewer(t
 	}
 }
 
+func TestAllowPeerApprove_WhenSelfReviewAllowed_ItShouldDenyTitleBelowMinimum(t *testing.T) {
+	dir := Directory{
+		"slopezma": {UID: "slopezma", Title: "Principal Software Engineer"},
+	}
+	settings := Settings{
+		AllowSelfApproval:        true,
+		EnforceReviewerDirectory: true,
+		EnforceReviewerTitle:     true,
+	}
+	peer := PeerSpec{EnforceDirectory: true, EnforceTitle: true, RequiredTitle: "senior_principal"}
+	err := AllowPeerApprove("slopezma", "slopezma", peer, settings, dir)
+	pde, ok := AsPolicyDenied(err)
+	if !ok {
+		t.Fatalf("expected PolicyDeniedError, got %v", err)
+	}
+	if d := pde.Primary(); d == nil || d.Code != "title_below_minimum" {
+		t.Fatalf("expected title_below_minimum, got %+v", pde.Denials)
+	}
+}
+
 func TestAllowPeerApprove_WhenPrincipalRequired_ItShouldDenySeniorOnly(t *testing.T) {
 	dir := Directory{
 		"alice": {UID: "alice", Title: "Software Engineer"},

@@ -45,19 +45,6 @@ deny contains msg if {
 
 deny contains msg if {
 	not input.settings.fast_path
-	input.self_review
-	input.settings.allow_self_approval
-	input.settings.enforce_reviewer_root_chain
-	not input.settings.reviewer_reaches_root
-	msg := {
-		"code": "root_chain_unreachable",
-		"reason": "reviewer management chain does not reach a configured root approver",
-	}
-}
-
-deny contains msg if {
-	not input.settings.fast_path
-	not input.self_review
 	input.settings.enforce_reviewer_directory
 	not input.directory[input.reviewer]
 	msg := {
@@ -68,7 +55,6 @@ deny contains msg if {
 
 deny contains msg if {
 	not input.settings.fast_path
-	not input.self_review
 	input.directory[input.reviewer]
 	not country_ok(input.reviewer)
 	msg := {
@@ -79,11 +65,10 @@ deny contains msg if {
 
 deny contains msg if {
 	not input.settings.fast_path
-	not input.self_review
 	entry := input.directory[input.reviewer]
 	entry
 	input.peer.enforce_title
-	not title_satisfies_peer(entry.title, false)
+	not title_satisfies_peer(entry.title, input.self_review)
 	msg := {
 		"code": "title_below_minimum",
 		"reason": sprintf("reviewer title does not meet minimum %q", [input.peer.required_title]),
@@ -92,7 +77,6 @@ deny contains msg if {
 
 deny contains msg if {
 	not input.settings.fast_path
-	not input.self_review
 	input.settings.enforce_reviewer_root_chain
 	not input.settings.reviewer_reaches_root
 	msg := {

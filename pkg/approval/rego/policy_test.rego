@@ -224,6 +224,35 @@ test_self_review_allowed_when_flag if {
 	}
 }
 
+test_self_review_denies_title_when_checks_active if {
+	not allow with input as {
+		"operator": "rev_principal",
+		"reviewer": "rev_principal",
+		"self_review": true,
+		"peer": {
+			"required_title": "senior_principal",
+			"enforce_title": true,
+			"enforce_country": false,
+		},
+		"settings": object.union(base_settings, {
+			"allow_self_approval": true,
+			"enforce_reviewer_title": true,
+		}),
+		"directory": {"rev_principal": dir_ic.rev_principal},
+	}
+}
+
+test_self_review_applies_directory_check if {
+	not allow with input as {
+		"operator": "unknown",
+		"reviewer": "unknown",
+		"self_review": true,
+		"peer": peer_associate,
+		"settings": object.union(base_settings, {"allow_self_approval": true}),
+		"directory": {},
+	}
+}
+
 test_self_review_e2e_fast_path if {
 	allow with input as {
 		"operator": "seaplane-e2e",
